@@ -1,0 +1,1189 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { nanoid } from "nanoid";
+import type {
+  BoardElement,
+  BoundingBox,
+  LaserPoint,
+  Point,
+  ToolType,
+} from "@/types/board";
+import { HIGHLIGHTER_COLORS, SHAPE_TOOLS, STICKY_COLORS } from "@/types/board";
+import { useBoardStore } from "@/store/useBoardStore";
+import {
+  boxesIntersect,
+  findClosestAnchor,
+  getArrowPoints,
+  getElementBox,
+  getSelectionBox,
+  hitTestElement,
+  hitTestHandle,
+  screenToWorld,
+  snapValue,
+  worldToScreen,
+  type ResizeHandle,
+} from "@/lib/geometry";
+import {
+  drawElement,
+  drawGrid,
+  drawLaserTrail,
+  drawSelectionOverlay,
+} from "@/lib/renderer";
+import {
+  ArrowDownToLine,
+  ArrowUpToLine,
+  Copy,
+  Group,
+  Lock,
+  Trash2,
+  Type,
+  Ungroup,
+  Unlock,
+} from "lucide-react";
+
+type DragMode =
+  | { kind: "none" }
+  | { kind: "pan"; startScreen: Point; startVp: { x: number; y: number } }
+  | { kind: "move"; lastWorld: Point; ids: string[]; moved: boolean }
+  | {
+      kind: "resize";
+      handle: ResizeHandle;
+      startWorld: Point;
+      origBox: BoundingBox;
+      origEl: BoardElement;
+      origElements: BoardElement[];
+    }
+  | { kind: "create"; id: string; startWorld: Point; type: ToolType }
+  | { kind: "freedraw"; id: string; origin: Point }
+  | { kind: "marquee"; startWorld: Point; currentWorld: Point }
+  | { kind: "erase" }
+  | { kind: "laser" };
+
+interface ContextMenuState {
+  x: number;
+  y: number;
+  elementId: string | null;
+}
+
+export function insertImageFile(
+  file: File,
+  worldPos: Point,
+  addElement: (el: BoardElement, select?: boolean) => void
+) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const src = typeof reader.result === "string" ? reader.result : "";
+    if (!src) return;
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 420;
+      let w = img.naturalWidth || 240;
+      let h = img.naturalHeight || 180;
+      if (w > maxDim || h > maxDim) {
+        const ratio = Math.min(maxDim / w, maxDim / h);
+        w = Math.round(w * ratio);
+        h = Math.round(h * ratio);
+      }
+      addElement(
+        {
+          id: nanoid(8),
+          type: "image",
+          x: worldPos.x - w / 2,
+          y: worldPos.y - h / 2,
+          width: w,
+          height: h,
+          rotation: 0,
+          strokeColor: "#6366f1",
+          backgroundColor: "transparent",
+          fillStyle: "none",
+          strokeWidth: 0,
+          strokeStyle: "solid",
+          roughness: 0,
+          opacity: 100,
+          borderRadius: 8,
+          seed: Math.floor(Math.random() * 10000),
+          src,
+          naturalWidth: img.naturalWidth,
+          naturalHeight: img.naturalHeight,
+          mimeType: file.type,
+        },
+        true
+      );
+    };
+    img.onerror = () => {
+      // Fallback for SVG with missing intrinsic dimensions
+      addElement(
+        {
+          id: nanoid(8),
+          type: "image",
+          x: worldPos.x - 120,
+          y: worldPos.y - 120,
+          width: 240,
+          height: 240,
+          rotation: 0,
+          strokeColor: "#6366f1",
+          backgroundColor: "transparent",
+          fillStyle: "none",
+          strokeWidth: 0,
+          strokeStyle: "solid",
+          roughness: 0,
+          opacity: 100,
+          borderRadius: 8,
+          seed: Math.floor(Math.random() * 10000),
+          src,
+          mimeType: file.type,
+        },
+        true
+      );
+    };
+    img.src = src;
+  };
+  reader.readAsDataURL(file);
+}
+
+export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const dragRef = useRef<DragMode>({ kind: "none" });
+  const erasingSetRef = useRef<Set<string>>(new Set());
+  const laserPointsRef = useRef<LaserPoint[]>([]);
+  const hoverAnchorRef = useRef<{ point: Point; binding: { elementId: string; anchor: "top" | "right" | "bottom" | "left" | "center" } } | null>(null);
+  const rafRef = useRef<number | null>(null);
+
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [cursorStyle, setCursorStyle] = useState<string>("default");
+  const [renderTick, setRenderTick] = useState(0);
+  const [marquee, setMarquee] = useState<BoundingBox | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+
+  const theme = useBoardStore((s) => s.theme);
+  const activeTool = useBoardStore((s) => s.activeTool);
+  const setActiveTool = useBoardStore((s) => s.setActiveTool);
+  const selectedIds = useBoardStore((s) => s.selectedIds);
+  const setSelectedIds = useBoardStore((s) => s.setSelectedIds);
+  const editingId = useBoardStore((s) => s.editingId);
+  const setEditingId = useBoardStore((s) => s.setEditingId);
+  const toolStyle = useBoardStore((s) => s.toolStyle);
+  const boards = useBoardStore((s) => s.boards);
+  const activeBoardId = useBoardStore((s) => s.activeBoardId);
+  const setViewport = useBoardStore((s) => s.setViewport);
+  const setElements = useBoardStore((s) => s.setElements);
+  const addElement = useBoardStore((s) => s.addElement);
+  const updateElement = useBoardStore((s) => s.updateElement);
+  const moveElementsBy = useBoardStore((s) => s.moveElementsBy);
+  const commitHistory = useBoardStore((s) => s.commitHistory);
+  const deleteElements = useBoardStore((s) => s.deleteElements);
+  const deleteSelected = useBoardStore((s) => s.deleteSelected);
+  const duplicateSelected = useBoardStore((s) => s.duplicateSelected);
+  const bringToFront = useBoardStore((s) => s.bringToFront);
+  const sendToBack = useBoardStore((s) => s.sendToBack);
+  const toggleLockSelected = useBoardStore((s) => s.toggleLockSelected);
+  const groupSelected = useBoardStore((s) => s.groupSelected);
+  const ungroupSelected = useBoardStore((s) => s.ungroupSelected);
+
+  const board = boards.find((b) => b.id === activeBoardId) || boards[0];
+  const { elements, viewport, gridStyle, snapToGrid } = board;
+
+  const scheduleRedraw = useCallback(() => {
+    setRenderTick((t) => (t + 1) % 1000000);
+  }, []);
+
+  // Main render function
+  const renderCanvas = useCallback(() => {
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const rect = container.getBoundingClientRect();
+    const cw = Math.max(1, Math.floor(rect.width));
+    const ch = Math.max(1, Math.floor(rect.height));
+    if (canvas.width !== Math.floor(cw * dpr) || canvas.height !== Math.floor(ch * dpr)) {
+      canvas.width = Math.floor(cw * dpr);
+      canvas.height = Math.floor(ch * dpr);
+    }
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Background fill
+    ctx.fillStyle = theme === "dark" ? "#0a090f" : "#f4f1e8";
+    ctx.fillRect(0, 0, cw, ch);
+
+    // Grid
+    drawGrid(ctx, cw, ch, viewport, gridStyle, theme);
+
+    // World transform
+    ctx.save();
+    ctx.translate(viewport.x, viewport.y);
+    ctx.scale(viewport.zoom, viewport.zoom);
+
+    const erasing = erasingSetRef.current;
+    for (const el of elements) {
+      drawElement(ctx, el, theme, {
+        erasing: erasing.has(el.id),
+        editingId,
+        onImageLoad: scheduleRedraw,
+      });
+    }
+
+    // Selection overlay
+    const selected = elements.filter((el) => selectedIds.includes(el.id));
+    const selBox = getSelectionBox(selected);
+    const showAnchors =
+      activeTool === "arrow" ||
+      activeTool === "line" ||
+      (dragRef.current.kind === "resize" &&
+        (dragRef.current.handle === "start" || dragRef.current.handle === "end"));
+
+    drawSelectionOverlay(
+      ctx,
+      selected,
+      selBox,
+      viewport,
+      marquee,
+      hoverAnchorRef.current,
+      elements,
+      showAnchors
+    );
+
+    // Laser trail
+    if (laserPointsRef.current.length > 0) {
+      drawLaserTrail(ctx, laserPointsRef.current, Date.now(), viewport.zoom);
+    }
+
+    ctx.restore();
+    ctx.restore();
+  }, [elements, viewport, gridStyle, theme, selectedIds, editingId, activeTool, marquee, scheduleRedraw]);
+
+  useEffect(() => {
+    renderCanvas();
+  }, [renderCanvas, renderTick]);
+
+  // Resize observer
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const ro = new ResizeObserver(() => renderCanvas());
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [renderCanvas]);
+
+  // Animate laser pointer fadeout
+  useEffect(() => {
+    const loop = () => {
+      const now = Date.now();
+      if (laserPointsRef.current.length > 0) {
+        laserPointsRef.current = laserPointsRef.current.filter((p) => now - p.time < 900);
+        renderCanvas();
+      }
+      rafRef.current = requestAnimationFrame(loop);
+    };
+    rafRef.current = requestAnimationFrame(loop);
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, [renderCanvas]);
+
+  // Focus textarea whenever editingId activates
+  useEffect(() => {
+    if (editingId) {
+      requestAnimationFrame(() => {
+        textareaRef.current?.focus();
+        textareaRef.current?.select();
+      });
+    }
+  }, [editingId]);
+
+  // Paste image / SVG from clipboard
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (editingId) return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type.startsWith("image/")) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            const rect = containerRef.current?.getBoundingClientRect();
+            const center = rect
+              ? screenToWorld(rect.width / 2, rect.height / 2, viewport)
+              : { x: 400, y: 300 };
+            insertImageFile(file, center, addElement);
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [editingId, viewport, addElement]);
+
+  const finishTextEditing = useCallback(() => {
+    if (!editingId) return;
+    const el = elements.find((e) => e.id === editingId);
+    const val = textareaRef.current?.value ?? "";
+    if (el) {
+      const trimmed = val.trimEnd();
+      if (el.type === "text" && !trimmed) {
+        deleteElements([el.id]);
+      } else {
+        // Auto-expand standalone text box height/width
+        if (el.type === "text") {
+          const lines = (trimmed || " ").split("\n");
+          const fs = el.fontSize || 20;
+          const maxLen = Math.max(...lines.map((l) => l.length));
+          updateElement(el.id, {
+            text: trimmed,
+            width: Math.max(80, maxLen * fs * 0.62 + 16),
+            height: Math.max(fs * 1.5, lines.length * fs * 1.32 + 8),
+          });
+        } else {
+          updateElement(el.id, { text: trimmed });
+        }
+      }
+    }
+    setEditingId(null);
+  }, [editingId, elements, deleteElements, updateElement, setEditingId]);
+
+  const getLocalScreen = (e: React.PointerEvent | React.WheelEvent | React.DragEvent): Point => {
+    const rect = containerRef.current!.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  };
+
+  const expandGroupIds = (initialIds: string[]): string[] => {
+    const groups = new Set<string>();
+    for (const id of initialIds) {
+      const el = elements.find((e) => e.id === id);
+      if (el?.groupId) groups.add(el.groupId);
+    }
+    if (groups.size === 0) return initialIds;
+    const set = new Set(initialIds);
+    for (const el of elements) {
+      if (el.groupId && groups.has(el.groupId)) set.add(el.id);
+    }
+    return Array.from(set);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    setContextMenu(null);
+    if (e.button === 2) return; // right click handled separately
+    if (editingId) finishTextEditing();
+
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const sp = getLocalScreen(e);
+    const wp = screenToWorld(sp.x, sp.y, viewport);
+    const tool = spacePressed || e.button === 1 ? "hand" : activeTool;
+
+    if (tool === "hand") {
+      dragRef.current = { kind: "pan", startScreen: sp, startVp: { x: viewport.x, y: viewport.y } };
+      setCursorStyle("grabbing");
+      return;
+    }
+
+    if (tool === "laser") {
+      dragRef.current = { kind: "laser" };
+      laserPointsRef.current.push({ x: wp.x, y: wp.y, time: Date.now() });
+      return;
+    }
+
+    if (tool === "eraser") {
+      dragRef.current = { kind: "erase" };
+      erasingSetRef.current.clear();
+      const hit = [...elements].reverse().find((el) => !el.locked && hitTestElement(el, wp, 10 / viewport.zoom));
+      if (hit) erasingSetRef.current.add(hit.id);
+      scheduleRedraw();
+      return;
+    }
+
+    if (tool === "text") {
+      const id = nanoid(8);
+      const sx = snapValue(wp.x, snapToGrid);
+      const sy = snapValue(wp.y, snapToGrid);
+      addElement(
+        {
+          id,
+          type: "text",
+          x: sx,
+          y: sy,
+          width: 220,
+          height: 36,
+          rotation: 0,
+          strokeColor: toolStyle.strokeColor,
+          backgroundColor: "transparent",
+          fillStyle: "none",
+          strokeWidth: 0,
+          strokeStyle: "solid",
+          roughness: 0,
+          opacity: toolStyle.opacity,
+          borderRadius: 0,
+          seed: Math.floor(Math.random() * 10000),
+          text: "",
+          fontSize: Math.max(18, toolStyle.fontSize),
+          fontFamily: toolStyle.fontFamily,
+          fontWeight: toolStyle.fontWeight,
+          textAlign: "left",
+        },
+        true
+      );
+      setEditingId(id);
+      setActiveTool("select");
+      return;
+    }
+
+    if (tool === "freedraw" || tool === "highlighter") {
+      const id = nanoid(8);
+      const isHL = tool === "highlighter";
+      const hlColor = HIGHLIGHTER_COLORS.includes(toolStyle.strokeColor)
+        ? toolStyle.strokeColor
+        : "#facc15";
+      addElement(
+        {
+          id,
+          type: isHL ? "highlighter" : "freedraw",
+          x: wp.x,
+          y: wp.y,
+          width: 1,
+          height: 1,
+          rotation: 0,
+          strokeColor: isHL ? hlColor : toolStyle.strokeColor,
+          backgroundColor: "transparent",
+          fillStyle: "none",
+          strokeWidth: isHL ? Math.max(18, toolStyle.strokeWidth * 5) : Math.max(2, toolStyle.strokeWidth),
+          strokeStyle: "solid",
+          roughness: 0,
+          opacity: toolStyle.opacity,
+          borderRadius: 0,
+          seed: Math.floor(Math.random() * 10000),
+          points: [{ x: 0, y: 0, pressure: e.pressure || 0.5 }],
+        },
+        false
+      );
+      dragRef.current = { kind: "freedraw", id, origin: wp };
+      return;
+    }
+
+    if (tool === "arrow" || tool === "line") {
+      const id = nanoid(8);
+      const snappedAnchor = findClosestAnchor(wp, elements, new Set(), 26 / viewport.zoom);
+      const startPt = snappedAnchor
+        ? snappedAnchor.point
+        : { x: snapValue(wp.x, snapToGrid), y: snapValue(wp.y, snapToGrid) };
+      addElement(
+        {
+          id,
+          type: tool,
+          x: startPt.x,
+          y: startPt.y,
+          width: 0,
+          height: 0,
+          rotation: 0,
+          strokeColor: toolStyle.strokeColor,
+          backgroundColor: "transparent",
+          fillStyle: "none",
+          strokeWidth: toolStyle.strokeWidth,
+          strokeStyle: toolStyle.strokeStyle,
+          roughness: toolStyle.roughness,
+          opacity: toolStyle.opacity,
+          borderRadius: 0,
+          seed: Math.floor(Math.random() * 10000),
+          points: [{ x: 0, y: 0 }, { x: 0, y: 0 }],
+          startArrowhead: tool === "arrow" ? toolStyle.startArrowhead : "none",
+          endArrowhead: tool === "arrow" ? toolStyle.endArrowhead : "none",
+          arrowRoute: toolStyle.arrowRoute,
+          startBinding: snappedAnchor?.binding || null,
+          endBinding: null,
+        },
+        false
+      );
+      dragRef.current = { kind: "create", id, startWorld: startPt, type: tool };
+      return;
+    }
+
+    if (SHAPE_TOOLS.includes(tool)) {
+      const id = nanoid(8);
+      const sx = snapValue(wp.x, snapToGrid);
+      const sy = snapValue(wp.y, snapToGrid);
+      const isSticky = tool === "sticky";
+      const isFrame = tool === "frame";
+      const bg = isSticky
+        ? STICKY_COLORS.includes(toolStyle.backgroundColor)
+          ? toolStyle.backgroundColor
+          : "#fef08a"
+        : isFrame
+          ? "rgba(99, 102, 241, 0.04)"
+          : toolStyle.backgroundColor;
+      addElement(
+        {
+          id,
+          type: tool as BoardElement["type"],
+          x: sx,
+          y: sy,
+          width: isSticky ? 180 : 1,
+          height: isSticky ? 130 : 1,
+          rotation: 0,
+          strokeColor: isSticky ? "#ca8a04" : isFrame ? "#6366f1" : toolStyle.strokeColor,
+          backgroundColor: bg,
+          fillStyle: toolStyle.fillStyle,
+          strokeWidth: isFrame ? 1.5 : toolStyle.strokeWidth,
+          strokeStyle: isFrame ? "dashed" : toolStyle.strokeStyle,
+          roughness: isSticky || isFrame ? 0 : toolStyle.roughness,
+          opacity: toolStyle.opacity,
+          borderRadius: toolStyle.borderRadius,
+          seed: Math.floor(Math.random() * 10000),
+          text: isFrame ? "Section Frame" : "",
+          textColor: isSticky ? "#18181b" : undefined,
+          fontSize: isSticky ? 18 : isFrame ? 12 : toolStyle.fontSize,
+          fontFamily: isSticky ? "hand" : isFrame ? "mono" : toolStyle.fontFamily,
+          fontWeight: toolStyle.fontWeight,
+          textAlign: toolStyle.textAlign,
+        },
+        false
+      );
+      dragRef.current = { kind: "create", id, startWorld: { x: sx, y: sy }, type: tool };
+      return;
+    }
+
+    // SELECT TOOL
+    const selected = elements.filter((el) => selectedIds.includes(el.id));
+    const singleSelected = selected.length === 1 ? selected[0] : null;
+    const selBox = getSelectionBox(selected);
+
+    // Check resize/rotate/endpoint handle first
+    if (singleSelected && !singleSelected.locked) {
+      const h = hitTestHandle(singleSelected, selBox, wp, viewport.zoom);
+      if (h && selBox) {
+        commitHistory();
+        dragRef.current = {
+          kind: "resize",
+          handle: h,
+          startWorld: wp,
+          origBox: selBox,
+          origEl: structuredClone(singleSelected),
+          origElements: selected.map((el) => structuredClone(el)),
+        };
+        return;
+      }
+    }
+
+    // Hit test elements top-to-bottom
+    const hit = [...elements].reverse().find((el) => hitTestElement(el, wp, 8 / viewport.zoom));
+    if (hit) {
+      let nextSelected = selectedIds;
+      if (e.shiftKey) {
+        if (selectedIds.includes(hit.id)) {
+          nextSelected = selectedIds.filter((id) => id !== hit.id);
+        } else {
+          nextSelected = expandGroupIds([...selectedIds, hit.id]);
+        }
+      } else if (!selectedIds.includes(hit.id)) {
+        nextSelected = expandGroupIds([hit.id]);
+      }
+      setSelectedIds(nextSelected);
+      if (!hit.locked) {
+        commitHistory();
+        dragRef.current = { kind: "move", lastWorld: wp, ids: nextSelected, moved: false };
+      }
+      return;
+    }
+
+    // Empty canvas click → start marquee
+    if (!e.shiftKey) setSelectedIds([]);
+    dragRef.current = { kind: "marquee", startWorld: wp, currentWorld: wp };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const sp = getLocalScreen(e);
+    const wp = screenToWorld(sp.x, sp.y, viewport);
+    const drag = dragRef.current;
+
+    // Hover anchor preview when arrow/line tool active
+    if (activeTool === "arrow" || activeTool === "line") {
+      const exclude = drag.kind === "create" ? new Set([drag.id]) : new Set<string>();
+      const found = findClosestAnchor(wp, elements, exclude, 26 / viewport.zoom);
+      hoverAnchorRef.current = found;
+    } else {
+      hoverAnchorRef.current = null;
+    }
+
+    if (drag.kind === "pan") {
+      setViewport({
+        x: drag.startVp.x + (sp.x - drag.startScreen.x),
+        y: drag.startVp.y + (sp.y - drag.startScreen.y),
+      });
+      return;
+    }
+
+    if (drag.kind === "laser") {
+      laserPointsRef.current.push({ x: wp.x, y: wp.y, time: Date.now() });
+      return;
+    }
+
+    if (drag.kind === "erase") {
+      const hit = [...elements].reverse().find((el) => !el.locked && hitTestElement(el, wp, 12 / viewport.zoom));
+      if (hit) {
+        erasingSetRef.current.add(hit.id);
+        scheduleRedraw();
+      }
+      return;
+    }
+
+    if (drag.kind === "freedraw") {
+      const dx = wp.x - drag.origin.x;
+      const dy = wp.y - drag.origin.y;
+      setElements((all) =>
+        all.map((el) =>
+          el.id === drag.id
+            ? { ...el, points: [...(el.points || []), { x: dx, y: dy, pressure: e.pressure || 0.5 }] }
+            : el
+        )
+      );
+      return;
+    }
+
+    if (drag.kind === "create") {
+      if (drag.type === "arrow" || drag.type === "line") {
+        const found = findClosestAnchor(wp, elements, new Set([drag.id]), 26 / viewport.zoom);
+        hoverAnchorRef.current = found;
+        const endPt = found
+          ? found.point
+          : { x: snapValue(wp.x, snapToGrid), y: snapValue(wp.y, snapToGrid) };
+        updateElement(drag.id, {
+          width: endPt.x - drag.startWorld.x,
+          height: endPt.y - drag.startWorld.y,
+          points: [
+            { x: 0, y: 0 },
+            { x: endPt.x - drag.startWorld.x, y: endPt.y - drag.startWorld.y },
+          ],
+          endBinding: found?.binding || null,
+        });
+      } else {
+        const ex = snapValue(wp.x, snapToGrid);
+        const ey = snapValue(wp.y, snapToGrid);
+        let w = ex - drag.startWorld.x;
+        let h = ey - drag.startWorld.y;
+        if (e.shiftKey) {
+          const s = Math.max(Math.abs(w), Math.abs(h));
+          w = w < 0 ? -s : s;
+          h = h < 0 ? -s : s;
+        }
+        updateElement(drag.id, {
+          x: w < 0 ? drag.startWorld.x + w : drag.startWorld.x,
+          y: h < 0 ? drag.startWorld.y + h : drag.startWorld.y,
+          width: Math.abs(w),
+          height: Math.abs(h),
+        });
+      }
+      return;
+    }
+
+    if (drag.kind === "move") {
+      const dx = wp.x - drag.lastWorld.x;
+      const dy = wp.y - drag.lastWorld.y;
+      if (Math.abs(dx) > 0 || Math.abs(dy) > 0) {
+        drag.lastWorld = wp;
+        drag.moved = true;
+        moveElementsBy(drag.ids, dx, dy);
+      }
+      return;
+    }
+
+    if (drag.kind === "resize") {
+      const { handle, origEl, origBox } = drag;
+      if (handle === "start" || handle === "end") {
+        const found = findClosestAnchor(wp, elements, new Set([origEl.id]), 26 / viewport.zoom);
+        hoverAnchorRef.current = found;
+        const targetPt = found
+          ? found.point
+          : { x: snapValue(wp.x, snapToGrid), y: snapValue(wp.y, snapToGrid) };
+        const { start, end } = getArrowPoints(origEl);
+        const newStart = handle === "start" ? targetPt : start;
+        const newEnd = handle === "end" ? targetPt : end;
+        updateElement(origEl.id, {
+          x: newStart.x,
+          y: newStart.y,
+          width: newEnd.x - newStart.x,
+          height: newEnd.y - newStart.y,
+          points: [
+            { x: 0, y: 0 },
+            { x: newEnd.x - newStart.x, y: newEnd.y - newStart.y },
+          ],
+          startBinding: handle === "start" ? found?.binding || null : origEl.startBinding,
+          endBinding: handle === "end" ? found?.binding || null : origEl.endBinding,
+        });
+        return;
+      }
+
+      if (handle === "rotate") {
+        const ang = Math.atan2(wp.y - origBox.cy, wp.x - origBox.cx) + Math.PI / 2;
+        const snapped = e.shiftKey ? Math.round(ang / (Math.PI / 12)) * (Math.PI / 12) : ang;
+        updateElement(origEl.id, { rotation: snapped });
+        return;
+      }
+
+      // 8-way box resize
+      let minX = origBox.minX;
+      let minY = origBox.minY;
+      let maxX = origBox.maxX;
+      let maxY = origBox.maxY;
+      const sx = snapValue(wp.x, snapToGrid);
+      const sy = snapValue(wp.y, snapToGrid);
+      if (handle.includes("w")) minX = Math.min(maxX - 18, sx);
+      if (handle.includes("e")) maxX = Math.max(minX + 18, sx);
+      if (handle.includes("n")) minY = Math.min(maxY - 18, sy);
+      if (handle.includes("s")) maxY = Math.max(minY + 18, sy);
+
+      const newW = Math.max(18, maxX - minX);
+      const newH = Math.max(18, maxY - minY);
+      if (origEl.type === "freedraw" || origEl.type === "highlighter") {
+        const scaleX = newW / Math.max(1, origBox.width);
+        const scaleY = newH / Math.max(1, origBox.height);
+        const newPts = (origEl.points || []).map((p) => ({
+          ...p,
+          x: (origEl.x + p.x - origBox.minX) * scaleX,
+          y: (origEl.y + p.y - origBox.minY) * scaleY,
+        }));
+        updateElement(origEl.id, { x: minX, y: minY, width: newW, height: newH, points: newPts });
+      } else {
+        updateElement(origEl.id, { x: minX, y: minY, width: newW, height: newH });
+      }
+      return;
+    }
+
+    if (drag.kind === "marquee") {
+      drag.currentWorld = wp;
+      setMarquee({
+        minX: Math.min(drag.startWorld.x, wp.x),
+        minY: Math.min(drag.startWorld.y, wp.y),
+        maxX: Math.max(drag.startWorld.x, wp.x),
+        maxY: Math.max(drag.startWorld.y, wp.y),
+        width: Math.abs(wp.x - drag.startWorld.x),
+        height: Math.abs(wp.y - drag.startWorld.y),
+        cx: (drag.startWorld.x + wp.x) / 2,
+        cy: (drag.startWorld.y + wp.y) / 2,
+      });
+      return;
+    }
+
+    // Update hover cursor when idle
+    if (spacePressed || activeTool === "hand") {
+      setCursorStyle("grab");
+    } else if (activeTool === "eraser") {
+      setCursorStyle("cell");
+    } else if (activeTool === "text") {
+      setCursorStyle("text");
+    } else if (activeTool === "select") {
+      const selected = elements.filter((el) => selectedIds.includes(el.id));
+      const single = selected.length === 1 ? selected[0] : null;
+      const h = single ? hitTestHandle(single, getSelectionBox(selected), wp, viewport.zoom) : null;
+      if (h === "rotate") setCursorStyle("grab");
+      else if (h === "nw" || h === "se") setCursorStyle("nwse-resize");
+      else if (h === "ne" || h === "sw") setCursorStyle("nesw-resize");
+      else if (h === "n" || h === "s") setCursorStyle("ns-resize");
+      else if (h === "e" || h === "w") setCursorStyle("ew-resize");
+      else if (h === "start" || h === "end") setCursorStyle("crosshair");
+      else {
+        const hit = [...elements].reverse().find((el) => hitTestElement(el, wp, 8 / viewport.zoom));
+        setCursorStyle(hit ? "move" : "default");
+      }
+    } else {
+      setCursorStyle("crosshair");
+    }
+    if (activeTool === "arrow" || activeTool === "line") scheduleRedraw();
+  };
+
+  const handlePointerUp = () => {
+    const drag = dragRef.current;
+    dragRef.current = { kind: "none" };
+    hoverAnchorRef.current = null;
+
+    if (drag.kind === "erase") {
+      const toDelete = Array.from(erasingSetRef.current);
+      erasingSetRef.current.clear();
+      if (toDelete.length > 0) deleteElements(toDelete);
+      scheduleRedraw();
+      return;
+    }
+
+    if (drag.kind === "marquee" && marquee) {
+      const hits = elements
+        .filter((el) => el.type !== "frame" && boxesIntersect(marquee, getElementBox(el)))
+        .map((el) => el.id);
+      setSelectedIds(expandGroupIds(hits));
+      setMarquee(null);
+      return;
+    }
+
+    if (drag.kind === "create") {
+      const created = elements.find((e) => e.id === drag.id);
+      if (created) {
+        if (SHAPE_TOOLS.includes(drag.type) && created.width < 12 && created.height < 12) {
+          // Click-to-place sensible default size!
+          const defW = drag.type === "sticky" ? 180 : drag.type === "frame" ? 420 : drag.type === "diamond" ? 150 : 160;
+          const defH = drag.type === "sticky" ? 130 : drag.type === "frame" ? 280 : drag.type === "diamond" ? 110 : 88;
+          updateElement(created.id, {
+            x: created.x - defW / 2,
+            y: created.y - defH / 2,
+            width: defW,
+            height: defH,
+          });
+        }
+        if ((drag.type === "arrow" || drag.type === "line") && Math.hypot(created.width, created.height) < 8) {
+          deleteElements([created.id]);
+          return;
+        }
+        setSelectedIds([created.id]);
+        if (drag.type !== "freedraw" && drag.type !== "highlighter") {
+          setActiveTool("select");
+        }
+        // Auto-open inline text editor for sticky notes!
+        if (drag.type === "sticky") {
+          setEditingId(created.id);
+        }
+      }
+      return;
+    }
+
+    if (drag.kind === "move" && drag.moved && snapToGrid) {
+      setElements((all) =>
+        all.map((el) =>
+          drag.ids.includes(el.id) && !el.locked
+            ? { ...el, x: snapValue(el.x, true), y: snapValue(el.y, true) }
+            : el
+        )
+      );
+    }
+  };
+
+  const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = containerRef.current!.getBoundingClientRect();
+    const wp = screenToWorld(e.clientX - rect.left, e.clientY - rect.top, viewport);
+    const hit = [...elements].reverse().find((el) => hitTestElement(el, wp, 10 / viewport.zoom));
+    if (hit) {
+      if (hit.type === "freedraw" || hit.type === "highlighter" || hit.type === "image") return;
+      setSelectedIds([hit.id]);
+      setEditingId(hit.id);
+      return;
+    }
+    // Double click empty canvas creates a quick text block!
+    const id = nanoid(8);
+    addElement(
+      {
+        id,
+        type: "text",
+        x: wp.x,
+        y: wp.y - 12,
+        width: 220,
+        height: 36,
+        rotation: 0,
+        strokeColor: toolStyle.strokeColor,
+        backgroundColor: "transparent",
+        fillStyle: "none",
+        strokeWidth: 0,
+        strokeStyle: "solid",
+        roughness: 0,
+        opacity: 100,
+        borderRadius: 0,
+        seed: Math.floor(Math.random() * 10000),
+        text: "",
+        fontSize: 20,
+        fontFamily: toolStyle.fontFamily,
+        fontWeight: "semibold",
+        textAlign: "left",
+      },
+      true
+    );
+    setEditingId(id);
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      const sp = getLocalScreen(e);
+      const factor = e.deltaY > 0 ? 0.91 : 1.09;
+      setViewport((prev) => {
+        const nextZoom = Math.max(0.15, Math.min(5, prev.zoom * factor));
+        const wx = (sp.x - prev.x) / prev.zoom;
+        const wy = (sp.y - prev.y) / prev.zoom;
+        return {
+          zoom: nextZoom,
+          x: sp.x - wx * nextZoom,
+          y: sp.y - wy * nextZoom,
+        };
+      });
+    } else {
+      setViewport((prev) => ({
+        ...prev,
+        x: prev.x - e.deltaX,
+        y: prev.y - e.deltaY,
+      }));
+    }
+  };
+
+  const handleContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    const rect = containerRef.current!.getBoundingClientRect();
+    const wp = screenToWorld(e.clientX - rect.left, e.clientY - rect.top, viewport);
+    const hit = [...elements].reverse().find((el) => hitTestElement(el, wp, 8 / viewport.zoom));
+    if (hit && !selectedIds.includes(hit.id)) {
+      setSelectedIds(expandGroupIds([hit.id]));
+    }
+    setContextMenu({
+      x: Math.min(e.clientX - rect.left + 8, rect.width - 195),
+      y: Math.min(e.clientY - rect.top + 60, rect.height - 220),
+      elementId: hit?.id || null,
+    });
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragOver(false);
+    const sp = getLocalScreen(e);
+    const wp = screenToWorld(sp.x, sp.y, viewport);
+    const files = Array.from(e.dataTransfer.files);
+    files.forEach((file, idx) => {
+      if (file.type.startsWith("image/") || file.name.endsWith(".svg")) {
+        insertImageFile(file, { x: wp.x + idx * 30, y: wp.y + idx * 30 }, addElement);
+      }
+    });
+  };
+
+  // Compute inline textarea position for editing element
+  const editingEl = editingId ? elements.find((e) => e.id === editingId) : null;
+  let editorStyle: React.CSSProperties | null = null;
+  if (editingEl) {
+    const box = getElementBox(editingEl);
+    const isArrow = editingEl.type === "arrow" || editingEl.type === "line";
+    const isFrame = editingEl.type === "frame";
+    const anchorPos = isArrow
+      ? getArrowPoints(editingEl).mid
+      : isFrame
+        ? { x: box.minX + 10, y: box.minY - 26 }
+        : { x: box.minX, y: box.minY };
+    const sp = worldToScreen(anchorPos.x, anchorPos.y, viewport);
+    const fs = (editingEl.fontSize || 15) * viewport.zoom;
+    const fam =
+      editingEl.fontFamily === "mono"
+        ? "var(--font-mono), monospace"
+        : editingEl.fontFamily === "hand"
+          ? "var(--font-hand), cursive"
+          : "var(--font-sans), sans-serif";
+    editorStyle = {
+      left: isArrow ? sp.x - 90 : sp.x,
+      top: isArrow ? sp.y - 18 : sp.y,
+      width: isArrow ? 180 : isFrame ? 220 : Math.max(120, box.width * viewport.zoom),
+      height: isArrow ? 36 : isFrame ? 28 : Math.max(40, box.height * viewport.zoom),
+      fontSize: `${Math.max(12, fs)}px`,
+      fontFamily: fam,
+      textAlign: isFrame ? "left" : editingEl.textAlign || "center",
+      color:
+        editingEl.type === "sticky"
+          ? "#18181b"
+          : theme === "dark"
+            ? "#f8fafc"
+            : "#161512",
+    };
+  }
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative flex-1 w-full h-full overflow-hidden select-none"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={handleDrop}
+    >
+      <canvas
+        ref={canvasRef}
+        className="w-full h-full block touch-none"
+        style={{ cursor: cursorStyle }}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onDoubleClick={handleDoubleClick}
+        onWheel={handleWheel}
+        onContextMenu={handleContextMenu}
+      />
+
+      {/* Drop overlay for images/SVG */}
+      {dragOver && (
+        <div className="pointer-events-none absolute inset-4 border-2 border-dashed border-[var(--accent-text)] bg-[var(--accent-soft)] flex items-center justify-center z-30">
+          <div className="px-5 py-3 bg-[var(--surface)] border border-[var(--edge)] font-mono text-[13px] font-bold">
+            Drop SVG / PNG / JPG image onto canvas
+          </div>
+        </div>
+      )}
+
+      {/* Empty canvas subtle hint */}
+      {elements.length === 0 && !editingId && (
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+          <p className="font-mono text-[13px] font-semibold text-[var(--muted)] mb-1">
+            {"//"} infinite canvas ready
+          </p>
+          <p className="font-sans text-[14px] text-[var(--muted)] opacity-80">
+            Pick a shape, sketch with the pen, paste an image/SVG, or open a template.
+          </p>
+        </div>
+      )}
+
+      {/* Inline text editor */}
+      {editingEl && editorStyle && (
+        <textarea
+          key={editingEl.id}
+          ref={textareaRef}
+          defaultValue={editingEl.text || ""}
+          onBlur={finishTextEditing}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
+              e.preventDefault();
+              finishTextEditing();
+            }
+          }}
+          placeholder={editingEl.type === "arrow" ? "Label…" : "Type text…"}
+          style={editorStyle}
+          className="absolute z-40 resize-none bg-[var(--surface)]/80 backdrop-blur-sm border border-[var(--accent)] rounded-md p-2 outline-none leading-snug font-semibold shadow-lg"
+        />
+      )}
+
+      {/* Right-click context menu */}
+      {contextMenu && (
+        <div
+          className="fixed z-50 min-w-[185px] border border-[var(--edge)] bg-[var(--surface-elevated)] shadow-xl py-1 font-mono text-[12px]"
+          style={{
+            left: Math.max(12, contextMenu.x),
+            top: Math.max(60, contextMenu.y),
+          }}
+          onMouseLeave={() => setContextMenu(null)}
+        >
+          {contextMenu.elementId ? (
+            <>
+              <button
+                onClick={() => {
+                  setEditingId(contextMenu.elementId);
+                  setContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-[var(--soft)] cursor-pointer text-left"
+              >
+                <Type className="w-3.5 h-3.5" /> Edit text
+              </button>
+              <button
+                onClick={() => {
+                  duplicateSelected();
+                  setContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-[var(--soft)] cursor-pointer text-left"
+              >
+                <Copy className="w-3.5 h-3.5" /> Duplicate
+              </button>
+              <button
+                onClick={() => {
+                  bringToFront();
+                  setContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-[var(--soft)] cursor-pointer text-left"
+              >
+                <ArrowUpToLine className="w-3.5 h-3.5" /> Bring to front
+              </button>
+              <button
+                onClick={() => {
+                  sendToBack();
+                  setContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-[var(--soft)] cursor-pointer text-left"
+              >
+                <ArrowDownToLine className="w-3.5 h-3.5" /> Send to back
+              </button>
+              {selectedIds.length > 1 && (
+                <button
+                  onClick={() => {
+                    groupSelected();
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-[var(--soft)] cursor-pointer text-left"
+                >
+                  <Group className="w-3.5 h-3.5" /> Group
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  ungroupSelected();
+                  setContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-[var(--soft)] cursor-pointer text-left"
+              >
+                <Ungroup className="w-3.5 h-3.5" /> Ungroup
+              </button>
+              <button
+                onClick={() => {
+                  toggleLockSelected();
+                  setContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-[var(--soft)] cursor-pointer text-left"
+              >
+                {elements.find((x) => x.id === contextMenu.elementId)?.locked ? (
+                  <>
+                    <Unlock className="w-3.5 h-3.5" /> Unlock
+                  </>
+                ) : (
+                  <>
+                    <Lock className="w-3.5 h-3.5" /> Lock
+                  </>
+                )}
+              </button>
+              <div className="my-1 border-t border-[var(--line)]" />
+              <button
+                onClick={() => {
+                  deleteSelected();
+                  setContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-500/15 text-red-500 cursor-pointer text-left"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Delete
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                onClick={() => {
+                  setActiveTool("sticky");
+                  setContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-[var(--soft)] cursor-pointer"
+              >
+                Add Sticky Note
+              </button>
+              <button
+                onClick={() => {
+                  useBoardStore.getState().selectAll();
+                  setContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-[var(--soft)] cursor-pointer"
+              >
+                Select All
+              </button>
+              <button
+                onClick={() => {
+                  useBoardStore.getState().setViewport({ x: 80, y: 60, zoom: 1 });
+                  setContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-[var(--soft)] cursor-pointer"
+              >
+                Reset View (100%)
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

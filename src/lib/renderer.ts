@@ -1,0 +1,900 @@
+import rough from "roughjs";
+import getStroke from "perfect-freehand";
+import type {
+  Arrowhead,
+  BoardElement,
+  BoundingBox,
+  GridStyle,
+  LaserPoint,
+  Point,
+  ThemeMode,
+  Viewport,
+} from "@/types/board";
+import {
+  getAnchorPoint,
+  getArrowPoints,
+  getCurvedControlPoint,
+  getElbowPoints,
+  getElementBox,
+  getResolvedFontFamily,
+  isBindableShape,
+  isLightColor,
+  isTranslucentColor,
+  resolveAdaptiveColor,
+} from "@/lib/geometry";
+import { getBoardIcon, iconToSvgDataUrl } from "@/lib/icons";
+
+const imageCache = new Map<string, HTMLImageElement>();
+
+export function getCachedImage(src: string, onLoad?: () => void): HTMLImageElement | null {
+  if (typeof window === "undefined") return null;
+  const cached = imageCache.get(src);
+  if (cached) {
+    return cached.complete && cached.naturalWidth > 0 ? cached : null;
+  }
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.onload = () => {
+    onLoad?.();
+  };
+  img.src = src;
+  imageCache.set(src, img);
+  return null;
+}
+
+function getSvgPathFromStroke(stroke: number[][]): string {
+  if (!stroke.length) return "";
+  const d = stroke.reduce(
+    (acc, [x0, y0], i, arr) => {
+      const [x1, y1] = arr[(i + 1) % arr.length];
+      acc.push(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2);
+      return acc;
+    },
+    ["M", ...stroke[0], "Q"] as (string | number)[]
+  );
+  d.push("Z");
+  return d.join(" ");
+}
+
+function getDashArray(style: string, width: number): number[] {
+  if (style === "dashed") return [Math.max(8, width * 3.5), Math.max(6, width * 2.5)];
+  if (style === "dotted") return [Math.max(2, width), Math.max(5, width * 2.2)];
+  return [];
+}
+
+function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  const paragraphs = text.split("\n");
+  const lines: string[] = [];
+  for (const para of paragraphs) {
+    if (!para) {
+      lines.push("");
+      continue;
+    }
+    const words = para.split(" ");
+    let current = "";
+    for (const word of words) {
+      const test = current ? `${current} ${word}` : word;
+      if (ctx.measureText(test).width > maxWidth && current) {
+        lines.push(current);
+        current = word;
+      } else {
+        current = test;
+      }
+    }
+    if (current) lines.push(current);
+  }
+  return lines;
+}
+
+function drawPolygonPoints(type: string, x: number, y: number, w: number, h: number): [number, number][] {
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  switch (type) {
+    case "diamond":
+      return [
+        [cx, y],
+        [x + w, cy],
+        [cx, y + h],
+        [x, cy],
+      ];
+    case "triangle":
+      return [
+        [cx, y],
+        [x + w, y + h],
+        [x, y + h],
+      ];
+    case "parallelogram": {
+      const skew = Math.min(w * 0.22, 34);
+      return [
+        [x + skew, y],
+        [x + w, y],
+        [x + w - skew, y + h],
+        [x, y + h],
+      ];
+    }
+    case "hexagon": {
+      const inset = Math.min(w * 0.24, 38);
+      return [
+        [x + inset, y],
+        [x + w - inset, y],
+        [x + w, cy],
+        [x + w - inset, y + h],
+        [x + inset, y + h],
+        [x, cy],
+      ];
+    }
+    case "star": {
+      const pts: [number, number][] = [];
+      const outerRx = w / 2;
+      const outerRy = h / 2;
+      const innerRx = outerRx * 0.44;
+      const innerRy = outerRy * 0.44;
+      for (let i = 0; i < 10; i++) {
+        const angle = (Math.PI / 5) * i - Math.PI / 2;
+        const rx = i % 2 === 0 ? outerRx : innerRx;
+        const ry = i % 2 === 0 ? outerRy : innerRy;
+        pts.push([cx + Math.cos(angle) * rx, cy + Math.sin(angle) * ry]);
+      }
+      return pts;
+    }
+    default:
+      return [];
+  }
+}
+
+function traceRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  const rad = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, rad);
+}
+
+function traceCloud(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
+  ctx.beginPath();
+  ctx.moveTo(x + w * 0.24, y + h * 0.82);
+  ctx.bezierCurveTo(x - w * 0.02, y + h * 0.82, x - w * 0.02, y + h * 0.44, x + w * 0.18, y + h * 0.42);
+  ctx.bezierCurveTo(x + w * 0.16, y + h * 0.12, x + w * 0.48, y + h * 0.06, x + w * 0.56, y + h * 0.26);
+  ctx.bezierCurveTo(x + w * 0.72, y + h * 0.08, x + w * 0.96, y + h * 0.26, x + w * 0.86, y + h * 0.48);
+  ctx.bezierCurveTo(x + w * 1.04, y + h * 0.56, x + w * 0.98, y + h * 0.82, x + w * 0.78, y + h * 0.82);
+  ctx.closePath();
+}
+
+function traceCallout(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
+  const tailH = Math.min(18, h * 0.22);
+  const bodyH = h - tailH;
+  const r = Math.min(12, w * 0.15, bodyH * 0.25);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + bodyH - r);
+  ctx.quadraticCurveTo(x + w, y + bodyH, x + w - r, y + bodyH);
+  ctx.lineTo(x + w * 0.34, y + bodyH);
+  ctx.lineTo(x + w * 0.18, y + h);
+  ctx.lineTo(x + w * 0.22, y + bodyH);
+  ctx.lineTo(x + r, y + bodyH);
+  ctx.quadraticCurveTo(x, y + bodyH, x, y + bodyH - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function drawArrowhead(
+  ctx: CanvasRenderingContext2D,
+  from: Point,
+  to: Point,
+  type: Arrowhead,
+  strokeColor: string,
+  strokeWidth: number
+) {
+  if (type === "none") return;
+  const angle = Math.atan2(to.y - from.y, to.x - from.x);
+  const size = Math.max(10, strokeWidth * 4.2);
+
+  ctx.save();
+  ctx.translate(to.x, to.y);
+  ctx.rotate(angle);
+  ctx.strokeStyle = strokeColor;
+  ctx.fillStyle = strokeColor;
+  ctx.lineWidth = strokeWidth;
+  ctx.setLineDash([]);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  if (type === "arrow") {
+    ctx.beginPath();
+    ctx.moveTo(-size, -size * 0.48);
+    ctx.lineTo(0, 0);
+    ctx.lineTo(-size, size * 0.48);
+    ctx.stroke();
+  } else if (type === "triangle") {
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-size * 1.1, -size * 0.5);
+    ctx.lineTo(-size * 1.1, size * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (type === "dot") {
+    ctx.beginPath();
+    ctx.arc(-size * 0.25, 0, size * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (type === "bar") {
+    ctx.beginPath();
+    ctx.moveTo(0, -size * 0.55);
+    ctx.lineTo(0, size * 0.55);
+    ctx.stroke();
+  } else if (type === "diamond") {
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-size * 0.6, -size * 0.38);
+    ctx.lineTo(-size * 1.2, 0);
+    ctx.lineTo(-size * 0.6, size * 0.38);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+export function drawElement(
+  ctx: CanvasRenderingContext2D,
+  el: BoardElement,
+  theme: ThemeMode,
+  options?: {
+    erasing?: boolean;
+    editingId?: string | null;
+    onImageLoad?: () => void;
+  }
+) {
+  const isEditing = options?.editingId === el.id;
+  const stroke = resolveAdaptiveColor(el.strokeColor, theme, "stroke");
+  const fill = resolveAdaptiveColor(el.backgroundColor, theme, "fill");
+  const box = getElementBox(el);
+  const { minX: x, minY: y, width: w, height: h, cx, cy } = box;
+
+  ctx.save();
+  ctx.globalAlpha = Math.max(0.05, Math.min(1, (el.opacity ?? 100) / 100)) * (options?.erasing ? 0.25 : 1);
+
+  if (el.rotation) {
+    ctx.translate(cx, cy);
+    ctx.rotate(el.rotation);
+    ctx.translate(-cx, -cy);
+  }
+
+  const dash = getDashArray(el.strokeStyle, el.strokeWidth);
+  const useRough = el.roughness > 0 && el.type !== "freedraw" && el.type !== "highlighter" && el.type !== "image" && el.type !== "icon";
+
+  // Frame
+  if (el.type === "frame") {
+    ctx.save();
+    ctx.fillStyle = fill === "transparent" ? (theme === "dark" ? "rgba(255,255,255,0.02)" : "rgba(15,23,42,0.025)") : fill;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = el.strokeWidth;
+    ctx.setLineDash(dash.length ? dash : [6, 5]);
+    traceRoundedRect(ctx, x, y, w, h, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    // Label pill above top-left
+    ctx.setLineDash([]);
+    const label = el.text || "Frame";
+    const fam = getResolvedFontFamily(el.fontFamily || "mono");
+    ctx.font = `600 ${el.fontSize || 12}px ${fam}`;
+    const textW = ctx.measureText(label).width;
+    ctx.fillStyle = theme === "dark" ? "#0d101d" : "#f8fafc";
+    traceRoundedRect(ctx, x + 8, y - 24, textW + 18, 22, 6);
+    ctx.fill();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.65;
+    ctx.stroke();
+    ctx.globalAlpha = Math.max(0.05, (el.opacity ?? 100) / 100);
+    ctx.fillStyle = stroke;
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    if (!isEditing) {
+      ctx.fillText(label, x + 17, y - 13);
+    }
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
+  // Freedraw & Highlighter
+  if (el.type === "freedraw" || el.type === "highlighter") {
+    const pts = el.points || [];
+    if (pts.length > 0) {
+      const absPts = pts.map((p) => [el.x + p.x, el.y + p.y, p.pressure ?? 0.5]);
+      const isHL = el.type === "highlighter";
+      const outline = getStroke(absPts, {
+        size: el.strokeWidth || (isHL ? 20 : 3),
+        thinning: isHL ? 0 : 0.45,
+        smoothing: 0.55,
+        streamline: 0.55,
+        simulatePressure: true,
+      });
+      const pathStr = getSvgPathFromStroke(outline);
+      if (pathStr) {
+        const path = new Path2D(pathStr);
+        ctx.save();
+        if (isHL) {
+          ctx.globalAlpha *= theme === "dark" ? 0.36 : 0.42;
+          if (theme === "light") ctx.globalCompositeOperation = "multiply";
+        }
+        ctx.fillStyle = stroke;
+        ctx.fill(path);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Line / Arrow
+  if (el.type === "line" || el.type === "arrow") {
+    const { start, end, mid } = getArrowPoints(el);
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = el.strokeWidth;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.setLineDash(dash);
+
+    let endFrom = start;
+    let startFrom = end;
+
+    if (el.type === "arrow" && el.arrowRoute === "elbow") {
+      const pts = getElbowPoints(start, end);
+      if (useRough) {
+        const rc = rough.canvas(ctx.canvas);
+        rc.linearPath(pts.map((p) => [p.x, p.y]), {
+          stroke,
+          strokeWidth: el.strokeWidth,
+          roughness: el.roughness * 0.8,
+          seed: el.seed,
+          strokeLineDash: dash,
+        });
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.stroke();
+      }
+      startFrom = pts[1];
+      endFrom = pts[pts.length - 2];
+    } else if (el.type === "arrow" && el.arrowRoute === "curved") {
+      const bendDown = el.startBinding?.anchor === "bottom" && el.endBinding?.anchor === "bottom";
+      const cp = getCurvedControlPoint(start, end, bendDown);
+      ctx.beginPath();
+      ctx.moveTo(start.x, start.y);
+      ctx.quadraticCurveTo(cp.x, cp.y, end.x, end.y);
+      ctx.stroke();
+      startFrom = cp;
+      endFrom = cp;
+    } else if (useRough) {
+      const rc = rough.canvas(ctx.canvas);
+      rc.line(start.x, start.y, end.x, end.y, {
+        stroke,
+        strokeWidth: el.strokeWidth,
+        roughness: el.roughness,
+        seed: el.seed,
+        strokeLineDash: dash,
+      });
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(start.x, start.y);
+      ctx.lineTo(end.x, end.y);
+      ctx.stroke();
+    }
+
+    ctx.setLineDash([]);
+    if (el.type === "arrow") {
+      if (el.startArrowhead && el.startArrowhead !== "none") {
+        drawArrowhead(ctx, startFrom, start, el.startArrowhead, stroke, el.strokeWidth);
+      }
+      drawArrowhead(ctx, endFrom, end, el.endArrowhead || "arrow", stroke, el.strokeWidth);
+    }
+
+    // Mid label on arrow/line
+    if (el.text && !isEditing) {
+      let labelPos = mid;
+      if (el.type === "arrow" && el.arrowRoute === "curved") {
+        const bendDown = el.startBinding?.anchor === "bottom" && el.endBinding?.anchor === "bottom";
+        const cp = getCurvedControlPoint(start, end, bendDown);
+        labelPos = {
+          x: 0.25 * start.x + 0.5 * cp.x + 0.25 * end.x,
+          y: 0.25 * start.y + 0.5 * cp.y + 0.25 * end.y,
+        };
+      }
+      const fam = getResolvedFontFamily(el.fontFamily || "mono");
+      const fs = el.fontSize || 12;
+      ctx.font = `600 ${fs}px ${fam}`;
+      const lines = el.text.split("\n");
+      const tw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 14;
+      const th = lines.length * (fs * 1.3) + 8;
+      ctx.fillStyle = theme === "dark" ? "#0b0e18" : "#ffffff";
+      traceRoundedRect(ctx, labelPos.x - tw / 2, labelPos.y - th / 2, tw, th, 6);
+      ctx.fill();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1;
+      ctx.globalAlpha *= 0.45;
+      ctx.stroke();
+      ctx.globalAlpha = Math.max(0.05, (el.opacity ?? 100) / 100) * (options?.erasing ? 0.25 : 1);
+      ctx.fillStyle = resolveAdaptiveColor(el.textColor || stroke, theme, "text");
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      lines.forEach((line, i) => {
+        ctx.fillText(line, labelPos.x, labelPos.y + (i - (lines.length - 1) / 2) * (fs * 1.3));
+      });
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Image / SVG
+  if (el.type === "image" && el.src) {
+    const img = getCachedImage(el.src, options?.onImageLoad);
+    if (img) {
+      if (el.borderRadius > 0) {
+        traceRoundedRect(ctx, x, y, w, h, el.borderRadius);
+        ctx.clip();
+      }
+      ctx.drawImage(img, x, y, w, h);
+    } else {
+      ctx.fillStyle = theme === "dark" ? "#1e293b" : "#e2e8f0";
+      traceRoundedRect(ctx, x, y, w, h, 8);
+      ctx.fill();
+      ctx.fillStyle = theme === "dark" ? "#94a3b8" : "#475569";
+      ctx.font = "500 12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("Loading image…", cx, cy);
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Built-in Vector Icon
+  if (el.type === "icon") {
+    const icon = getBoardIcon(el.iconName);
+    const tint = el.iconColor || icon?.color || stroke;
+    const iconBoxSize = Math.min(w, h - (el.text ? 22 : 0));
+    const ix = cx - iconBoxSize / 2;
+    const iy = y;
+
+    // Subtle tile container
+    ctx.fillStyle =
+      el.backgroundColor !== "transparent"
+        ? fill
+        : theme === "dark"
+          ? "rgba(15, 23, 42, 0.72)"
+          : "rgba(255, 255, 255, 0.92)";
+    ctx.strokeStyle = el.backgroundColor !== "transparent" ? stroke : tint;
+    ctx.lineWidth = 1.4;
+    traceRoundedRect(ctx, ix, iy, iconBoxSize, iconBoxSize, 16);
+    ctx.fill();
+    ctx.globalAlpha *= 0.45;
+    ctx.stroke();
+    ctx.globalAlpha = Math.max(0.05, (el.opacity ?? 100) / 100) * (options?.erasing ? 0.25 : 1);
+
+    if (icon) {
+      const dataUrl = iconToSvgDataUrl(icon, tint);
+      const img = getCachedImage(dataUrl, options?.onImageLoad);
+      if (img) {
+        const pad = iconBoxSize * 0.2;
+        ctx.drawImage(img, ix + pad, iy + pad, iconBoxSize - pad * 2, iconBoxSize - pad * 2);
+      }
+    }
+
+    if (el.text && !isEditing) {
+      const fam = getResolvedFontFamily(el.fontFamily || "sans");
+      ctx.font = `600 ${el.fontSize || 12}px ${fam}`;
+      ctx.fillStyle = resolveAdaptiveColor(el.textColor || (theme === "dark" ? "#e2e8f0" : "#0f172a"), theme, "text");
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillText(el.text, cx, iy + iconBoxSize + 6);
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Standalone Text
+  if (el.type === "text") {
+    if (!isEditing && el.text) {
+      const fam = getResolvedFontFamily(el.fontFamily || "sans");
+      const fs = el.fontSize || 20;
+      const fw = el.fontWeight === "bold" ? "700" : el.fontWeight === "semibold" ? "600" : "400";
+      const fst = el.fontStyle === "italic" ? "italic" : "normal";
+      ctx.font = `${fst} ${fw} ${fs}px ${fam}`;
+      if (fill !== "transparent") {
+        ctx.fillStyle = fill;
+        traceRoundedRect(ctx, x - 6, y - 4, w + 12, h + 8, 6);
+        ctx.fill();
+      }
+      ctx.fillStyle = resolveAdaptiveColor(el.textColor || el.strokeColor, theme, "text");
+      ctx.textBaseline = "top";
+      ctx.textAlign = el.textAlign || "left";
+      const lineH = fs * 1.32;
+      const lines = el.text.split("\n");
+      const tx = el.textAlign === "center" ? cx : el.textAlign === "right" ? x + w : x;
+      lines.forEach((line, i) => ctx.fillText(line, tx, y + i * lineH));
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Sticky Note
+  if (el.type === "sticky") {
+    ctx.save();
+    ctx.shadowColor = theme === "dark" ? "rgba(0,0,0,0.45)" : "rgba(15,23,42,0.16)";
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = fill === "transparent" ? "#fef08a" : fill;
+    traceRoundedRect(ctx, x, y, w, h, 8);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1;
+    ctx.globalAlpha *= 0.25;
+    traceRoundedRect(ctx, x, y, w, h, 8);
+    ctx.stroke();
+    ctx.globalAlpha = Math.max(0.05, (el.opacity ?? 100) / 100) * (options?.erasing ? 0.25 : 1);
+
+    // Subtle fold corner
+    ctx.fillStyle = "rgba(0,0,0,0.08)";
+    ctx.beginPath();
+    ctx.moveTo(x + w - 18, y + h);
+    ctx.lineTo(x + w, y + h - 18);
+    ctx.lineTo(x + w - 18, y + h - 18);
+    ctx.closePath();
+    ctx.fill();
+  } else if (useRough) {
+    // Hand-drawn Excalidraw style shapes via roughjs
+    const rc = rough.canvas(ctx.canvas);
+    const roughOpts = {
+      stroke,
+      strokeWidth: el.strokeWidth,
+      roughness: el.roughness,
+      seed: el.seed,
+      fill: fill === "transparent" || el.fillStyle === "none" ? undefined : fill,
+      fillStyle: el.fillStyle === "none" ? undefined : el.fillStyle,
+      strokeLineDash: dash,
+      hachureGap: 7,
+    };
+
+    if (el.type === "rectangle" || el.type === "rounded-rect") {
+      rc.rectangle(x, y, w, h, roughOpts);
+    } else if (el.type === "ellipse") {
+      rc.ellipse(cx, cy, w, h, roughOpts);
+    } else if (el.type === "cylinder") {
+      const capRy = Math.min(18, h * 0.16);
+      rc.rectangle(x, y + capRy, w, h - capRy * 2, { ...roughOpts, stroke: "transparent" });
+      rc.ellipse(cx, y + capRy, w, capRy * 2, roughOpts);
+      rc.line(x, y + capRy, x, y + h - capRy, roughOpts);
+      rc.line(x + w, y + capRy, x + w, y + h - capRy, roughOpts);
+      rc.arc(cx, y + h - capRy, w, capRy * 2, 0, Math.PI, false, { ...roughOpts, fill: undefined });
+    } else if (el.type === "cloud" || el.type === "callout") {
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = el.strokeWidth;
+      ctx.setLineDash(dash);
+      if (el.type === "cloud") traceCloud(ctx, x, y, w, h);
+      else traceCallout(ctx, x, y, w, h);
+      if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
+      ctx.stroke();
+    } else {
+      const pts = drawPolygonPoints(el.type, x, y, w, h);
+      if (pts.length > 0) rc.polygon(pts, roughOpts);
+    }
+  } else {
+    // Crisp modern vector shapes (Eraser.io style)
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = el.strokeWidth;
+    ctx.setLineDash(dash);
+    ctx.lineJoin = "round";
+
+    if (el.type === "rectangle") {
+      ctx.beginPath();
+      ctx.rect(x, y, w, h);
+      if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
+      ctx.stroke();
+    } else if (el.type === "rounded-rect") {
+      traceRoundedRect(ctx, x, y, w, h, el.borderRadius || 12);
+      if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
+      ctx.stroke();
+    } else if (el.type === "ellipse") {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2);
+      if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
+      ctx.stroke();
+    } else if (el.type === "cylinder") {
+      const capRy = Math.min(18, h * 0.16);
+      // Body
+      ctx.beginPath();
+      ctx.moveTo(x, y + capRy);
+      ctx.lineTo(x, y + h - capRy);
+      ctx.ellipse(cx, y + h - capRy, w / 2, capRy, 0, Math.PI, 0, true);
+      ctx.lineTo(x + w, y + capRy);
+      ctx.closePath();
+      if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
+      ctx.stroke();
+      // Top cap
+      ctx.beginPath();
+      ctx.ellipse(cx, y + capRy, w / 2, capRy, 0, 0, Math.PI * 2);
+      if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
+      ctx.stroke();
+    } else if (el.type === "cloud") {
+      traceCloud(ctx, x, y, w, h);
+      if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
+      ctx.stroke();
+    } else if (el.type === "callout") {
+      traceCallout(ctx, x, y, w, h);
+      if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
+      ctx.stroke();
+    } else {
+      const pts = drawPolygonPoints(el.type, x, y, w, h);
+      if (pts.length > 0) {
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+        ctx.closePath();
+        if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Embedded centered/aligned text inside ANY shape or sticky note!
+  if (el.text && !isEditing) {
+    ctx.setLineDash([]);
+    const fam = getResolvedFontFamily(el.fontFamily || "sans");
+    const fs = el.fontSize || 14;
+    const fw = el.fontWeight === "bold" ? "700" : el.fontWeight === "semibold" ? "600" : "400";
+    ctx.font = `${fw} ${fs}px ${fam}`;
+
+    let tColor = el.textColor;
+    if (!tColor) {
+      if (el.type === "sticky") tColor = "#18181b";
+      else if (!isTranslucentColor(fill)) {
+        tColor = isLightColor(fill) ? "#0f172a" : "#f8fafc";
+      } else {
+        tColor = theme === "dark" ? "#f1f5f9" : "#161512";
+      }
+    }
+    // Preserve dark ink on light pastel sticky notes even in dark mode!
+    ctx.fillStyle =
+      el.type === "sticky"
+        ? (isLightColor(fill === "transparent" ? "#fef08a" : fill) ? "#18181b" : "#f8fafc")
+        : resolveAdaptiveColor(tColor, theme, "text");
+
+    const padX = el.type === "diamond" ? w * 0.22 : 12;
+    const lines = wrapText(ctx, el.text, Math.max(24, w - padX * 2));
+    const lineH = fs * 1.3;
+    const align = el.textAlign || "center";
+    ctx.textAlign = align;
+    ctx.textBaseline = "middle";
+
+    const baseY = el.type === "cylinder" ? cy + 8 : el.type === "callout" ? cy - 6 : cy;
+    const tx = align === "left" ? x + padX : align === "right" ? x + w - padX : cx;
+    lines.forEach((line, i) => {
+      ctx.fillText(line, tx, baseY + (i - (lines.length - 1) / 2) * lineH);
+    });
+  }
+
+  ctx.restore();
+}
+
+export function drawGrid(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  viewport: Viewport,
+  gridStyle: GridStyle,
+  theme: ThemeMode
+) {
+  if (gridStyle === "none") return;
+  const baseStep = 24;
+  let step = baseStep;
+  while (step * viewport.zoom < 14) step *= 2;
+  const scaled = step * viewport.zoom;
+  const offsetX = ((viewport.x % scaled) + scaled) % scaled;
+  const offsetY = ((viewport.y % scaled) + scaled) % scaled;
+
+  ctx.save();
+  if (gridStyle === "dots") {
+    ctx.fillStyle = theme === "dark" ? "rgba(148, 163, 184, 0.22)" : "rgba(71, 85, 105, 0.24)";
+    const r = Math.min(2, Math.max(0.85, viewport.zoom * 1.15));
+    for (let x = offsetX; x < width; x += scaled) {
+      for (let y = offsetY; y < height; y += scaled) {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (gridStyle === "grid") {
+    ctx.strokeStyle = theme === "dark" ? "rgba(148, 163, 184, 0.08)" : "rgba(15, 23, 42, 0.07)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = offsetX; x < width; x += scaled) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+    }
+    for (let y = offsetY; y < height; y += scaled) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+    }
+    ctx.stroke();
+  } else if (gridStyle === "lines") {
+    ctx.strokeStyle = theme === "dark" ? "rgba(148, 163, 184, 0.1)" : "rgba(15, 23, 42, 0.08)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let y = offsetY; y < height; y += scaled) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+export function drawSelectionOverlay(
+  ctx: CanvasRenderingContext2D,
+  selected: BoardElement[],
+  selectionBox: BoundingBox | null,
+  viewport: Viewport,
+  marquee: BoundingBox | null,
+  hoverAnchor: { point: Point } | null,
+  allElements: BoardElement[],
+  showAnchors: boolean
+) {
+  const accent = "#7c3aed";
+  const accentAlt = "#38bdf8";
+
+  // Anchor points on bindable shapes when drawing arrows
+  if (showAnchors) {
+    for (const el of allElements) {
+      if (!isBindableShape(el)) continue;
+      for (const anchor of ["top", "right", "bottom", "left"] as const) {
+        const ap = getAnchorPoint(el, anchor);
+        ctx.save();
+        ctx.fillStyle = "rgba(56, 189, 248, 0.18)";
+        ctx.strokeStyle = accentAlt;
+        ctx.lineWidth = 1.5 / viewport.zoom;
+        ctx.beginPath();
+        ctx.arc(ap.x, ap.y, 4.5 / viewport.zoom, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  if (hoverAnchor) {
+    ctx.save();
+    ctx.fillStyle = accentAlt;
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 2 / viewport.zoom;
+    ctx.beginPath();
+    ctx.arc(hoverAnchor.point.x, hoverAnchor.point.y, 7 / viewport.zoom, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Single arrow/line endpoint handles
+  if (selected.length === 1 && (selected[0].type === "arrow" || selected[0].type === "line")) {
+    const { start, end } = getArrowPoints(selected[0]);
+    for (const p of [start, end]) {
+      ctx.save();
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2 / viewport.zoom;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 6 / viewport.zoom, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    return;
+  }
+
+  // Selection box & resize/rotate handles
+  if (selectionBox) {
+    const pad = 6 / viewport.zoom;
+    const minX = selectionBox.minX - pad;
+    const minY = selectionBox.minY - pad;
+    const w = selectionBox.width + pad * 2;
+    const h = selectionBox.height + pad * 2;
+    const cx = minX + w / 2;
+    const single = selected.length === 1 ? selected[0] : null;
+    const angle = single?.rotation || 0;
+
+    ctx.save();
+    if (angle) {
+      ctx.translate(selectionBox.cx, selectionBox.cy);
+      ctx.rotate(angle);
+      ctx.translate(-selectionBox.cx, -selectionBox.cy);
+    }
+
+    ctx.strokeStyle = single?.locked ? "#f59e0b" : accent;
+    ctx.lineWidth = 1.6 / viewport.zoom;
+    ctx.setLineDash([5 / viewport.zoom, 4 / viewport.zoom]);
+    ctx.strokeRect(minX, minY, w, h);
+    ctx.setLineDash([]);
+
+    if (!single?.locked) {
+      // Rotation stalk + handle
+      const rotY = minY - 26 / viewport.zoom;
+      ctx.beginPath();
+      ctx.moveTo(cx, minY);
+      ctx.lineTo(cx, rotY);
+      ctx.stroke();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(cx, rotY, 5.5 / viewport.zoom, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // 8 resize handles
+      const hs = 8 / viewport.zoom;
+      const pts: [number, number][] = [
+        [minX, minY],
+        [cx, minY],
+        [minX + w, minY],
+        [minX + w, minY + h / 2],
+        [minX + w, minY + h],
+        [cx, minY + h],
+        [minX, minY + h],
+        [minX, minY + h / 2],
+      ];
+      for (const [hx, hy] of pts) {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(hx - hs / 2, hy - hs / 2, hs, hs);
+        ctx.strokeRect(hx - hs / 2, hy - hs / 2, hs, hs);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // Marquee drag selection box
+  if (marquee) {
+    ctx.save();
+    ctx.fillStyle = "rgba(124, 58, 237, 0.12)";
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.2 / viewport.zoom;
+    ctx.fillRect(marquee.minX, marquee.minY, marquee.width, marquee.height);
+    ctx.strokeRect(marquee.minX, marquee.minY, marquee.width, marquee.height);
+    ctx.restore();
+  }
+}
+
+export function drawLaserTrail(ctx: CanvasRenderingContext2D, points: LaserPoint[], now: number, zoom: number) {
+  const active = points.filter((p) => now - p.time < 900);
+  if (active.length < 2) return;
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (let i = 1; i < active.length; i++) {
+    const p0 = active[i - 1];
+    const p1 = active[i];
+    const age = (now - p1.time) / 900;
+    const alpha = Math.max(0, 1 - age);
+    ctx.strokeStyle = `rgba(244, 63, 94, ${alpha})`;
+    ctx.lineWidth = (1 - age) * 7 / zoom + 1.5 / zoom;
+    ctx.shadowColor = "rgba(244, 63, 94, 0.9)";
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    ctx.lineTo(p1.x, p1.y);
+    ctx.stroke();
+  }
+  const head = active[active.length - 1];
+  ctx.fillStyle = "#fff";
+  ctx.beginPath();
+  ctx.arc(head.x, head.y, 4 / zoom, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
