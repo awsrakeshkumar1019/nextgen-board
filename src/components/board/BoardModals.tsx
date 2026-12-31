@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useBoardStore } from "@/store/useBoardStore";
 import { BOARD_TEMPLATES } from "@/lib/templates";
+import { BOARD_ICONS } from "@/lib/icons";
 import { downloadBlob, downloadText, exportToPng, exportToSvgString } from "@/lib/export";
 
 export function BoardModals({ onUploadImage }: { onUploadImage: () => void }) {
@@ -115,7 +116,7 @@ export function BoardModals({ onUploadImage }: { onUploadImage: () => void }) {
   const commands = [
     { label: "New Blank Board", group: "Boards", run: () => createBoard() },
     { label: "Toggle Dark / Light Theme", group: "View", run: () => toggleTheme() },
-    { label: "Open Icon Library (55+ SVG Icons)", group: "Insert", run: () => setShowIconDrawer(true) },
+    { label: `Open Icon Library (${BOARD_ICONS.length} SVG Icons)`, group: "Insert", run: () => setShowIconDrawer(true) },
     { label: "Insert Image or SVG File", group: "Insert", run: () => onUploadImage() },
     { label: "Toggle Docs & Diagram DSL Panel", group: "Panels", run: () => setShowDocPanel(true) },
     { label: "Open Starter Templates", group: "Boards", run: () => setShowTemplate(true) },
@@ -123,6 +124,7 @@ export function BoardModals({ onUploadImage }: { onUploadImage: () => void }) {
     { label: "Tool: Pen (P)", group: "Tools", run: () => setActiveTool("freedraw") },
     { label: "Tool: Highlighter (M)", group: "Tools", run: () => setActiveTool("highlighter") },
     { label: "Tool: Eraser (E)", group: "Tools", run: () => setActiveTool("eraser") },
+    { label: "Tool: Code Snippet (C)", group: "Tools", run: () => setActiveTool("code") },
     { label: "Tool: Laser Pointer (K)", group: "Tools", run: () => setActiveTool("laser") },
     { label: "Tool: Sticky Note (S)", group: "Tools", run: () => setActiveTool("sticky") },
     { label: "Tool: Database Cylinder", group: "Tools", run: () => setActiveTool("cylinder") },
@@ -137,6 +139,7 @@ export function BoardModals({ onUploadImage }: { onUploadImage: () => void }) {
     ["R / D / O", "Rectangle / Diamond / Ellipse"],
     ["F", "Section Frame"],
     ["S", "Sticky Note"],
+    ["C", "Code Snippet"],
     ["A / L", "Arrow / Line"],
     ["P / M", "Pen / Highlighter"],
     ["T", "Standalone Text"],

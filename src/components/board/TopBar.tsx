@@ -261,7 +261,7 @@ export function TopBar({ onUploadImage }: { onUploadImage: () => void }) {
 
         <button
           onClick={() => setShowExportModal(true)}
-          className="cta-primary chamfer-sm h-8 px-3 text-[11px] uppercase cursor-pointer"
+          className="cta-primary export-button chamfer-sm h-8 px-3 text-[11px] uppercase cursor-pointer"
         >
           <Download className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">Export</span>

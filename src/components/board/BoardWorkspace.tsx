@@ -134,6 +134,7 @@ export function BoardWorkspace() {
         r: "rectangle",
         d: "diamond",
         o: "ellipse",
+        c: "code",
         f: "frame",
         s: "sticky",
         a: "arrow",

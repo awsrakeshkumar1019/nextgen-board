@@ -158,6 +158,34 @@ export const BOARD_ICONS: BoardIconDef[] = [
     color: "#2dd4bf",
     svg: `<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/><circle cx="8" cy="8" r=".7"/><circle cx="13" cy="6" r=".7"/><circle cx="17" cy="9" r=".7"/>`,
   },
+  {
+    name: "dataset",
+    label: "Dataset",
+    category: "Data",
+    color: "#38bdf8",
+    svg: `<path d="M4 4h16v16H4z"/><path d="M9 4v16M4 10h16M4 15h16"/>`,
+  },
+  {
+    name: "graph-database",
+    label: "Graph Database",
+    category: "Data",
+    color: "#a78bfa",
+    svg: `<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="7" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="m8.4 6.2 7.1.6M7.3 8.2l3.4 7.6m5.9-6.7-3.1 6.5"/>`,
+  },
+  {
+    name: "document-store",
+    label: "Document Store",
+    category: "Data",
+    color: "#f59e0b",
+    svg: `<path d="M5 3h9l5 5v13H5z"/><path d="M14 3v5h5M8 13h8M8 17h6"/><path d="M3 6v15h13"/>`,
+  },
+  {
+    name: "data-lake",
+    label: "Data Lake",
+    category: "Data",
+    color: "#22d3ee",
+    svg: `<path d="M3 8c2.5-2 5.5-2 9 0s6.5 2 9 0"/><path d="M3 13c2.5-2 5.5-2 9 0s6.5 2 9 0"/><path d="M3 18c2.5-2 5.5-2 9 0s6.5 2 9 0"/>`,
+  },
 
   // AI & Web3
   {
@@ -267,6 +295,83 @@ export const BOARD_ICONS: BoardIconDef[] = [
     color: "#f59e0b",
     svg: `<path d="M14.7 6.3a5 5 0 0 0-6.4 6.4L2 19l3 3 6.3-6.3a5 5 0 0 0 6.4-6.4L14 13l-3-3z"/><circle cx="19" cy="5" r="2"/>`,
   },
+  {
+    name: "llm-model",
+    label: "LLM Model",
+    category: "AI & Agents",
+    color: "#c084fc",
+    svg: `<path d="m12 2 8 4.5v9L12 20l-8-4.5v-9z"/><path d="m4 6.5 8 4.5 8-4.5M12 11v9"/><circle cx="12" cy="6" r="1"/>`,
+  },
+  {
+    name: "prompt-template",
+    label: "Prompt Template",
+    category: "AI & Agents",
+    color: "#f0abfc",
+    svg: `<path d="M5 3h14v18H5z"/><path d="M8 8h8M8 12h5M8 16h3"/><path d="m16 14 1 2 2 1-2 1-1 2-1-2-2-1 2-1z"/>`,
+  },
+  {
+    name: "embedding",
+    label: "Embeddings",
+    category: "AI & Agents",
+    color: "#2dd4bf",
+    svg: `<path d="M4 20V4m0 16h16"/><circle cx="8" cy="15" r="1.5"/><circle cx="12" cy="10" r="1.5"/><circle cx="17" cy="13" r="1.5"/><circle cx="18" cy="6" r="1.5"/>`,
+  },
+  {
+    name: "retriever",
+    label: "Retriever",
+    category: "AI & Agents",
+    color: "#38bdf8",
+    svg: `<path d="M4 3h10l4 4v9H4z"/><path d="M14 3v4h4M7 11h6M7 14h4"/><circle cx="17" cy="17" r="3"/><path d="m19.2 19.2 2.3 2.3"/>`,
+  },
+  {
+    name: "reranker",
+    label: "Reranker",
+    category: "AI & Agents",
+    color: "#fb923c",
+    svg: `<path d="M4 5h10M4 10h7M4 15h4M4 20h2"/><path d="m17 15 3-3 3 3M20 12v9"/>`,
+  },
+  {
+    name: "agent-memory",
+    label: "Agent Memory",
+    category: "AI & Agents",
+    color: "#a78bfa",
+    svg: `<path d="M4 7c0-2 3.6-3.5 8-3.5S20 5 20 7v10c0 2-3.6 3.5-8 3.5S4 19 4 17z"/><path d="M4 7c0 2 3.6 3.5 8 3.5S20 9 20 7M4 12c0 2 3.6 3.5 8 3.5s8-1.5 8-3.5"/>`,
+  },
+  {
+    name: "mcp-server",
+    label: "MCP Server",
+    category: "AI & Agents",
+    color: "#22d3ee",
+    svg: `<rect x="8" y="8" width="8" height="8" rx="2"/><circle cx="4" cy="4" r="2"/><circle cx="20" cy="4" r="2"/><circle cx="4" cy="20" r="2"/><circle cx="20" cy="20" r="2"/><path d="m5.5 5.5 3 3m7-0 3-3m-13 13 3-3m7 0 3 3"/>`,
+  },
+  {
+    name: "human-review",
+    label: "Human Review",
+    category: "AI & Agents",
+    color: "#34d399",
+    svg: `<circle cx="9" cy="7" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2z"/><path d="m15 13 2 2 4-4"/>`,
+  },
+  {
+    name: "ai-evaluation",
+    label: "AI Evaluation",
+    category: "AI & Agents",
+    color: "#facc15",
+    svg: `<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 14 4-4"/><path d="M6 21h12"/><path d="m17 5 1 2 2 1-2 1-1 2-1-2-2-1 2-1z"/>`,
+  },
+  {
+    name: "knowledge-graph",
+    label: "Knowledge Graph",
+    category: "AI & Agents",
+    color: "#60a5fa",
+    svg: `<circle cx="12" cy="4" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="8" cy="20" r="2"/><circle cx="16" cy="20" r="2"/><path d="m10.5 5.5-4 5m7-5 4 5m-11 3 1.5 5m7-5-1.5 5m-4 2h3"/>`,
+  },
+  {
+    name: "guardrails",
+    label: "AI Guardrails",
+    category: "AI & Agents",
+    color: "#fb7185",
+    svg: `<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/><path d="m9 12 2 2 4-4"/><path d="M12 2v3"/>`,
+  },
 
   // DevOps
   {
@@ -338,6 +443,27 @@ export const BOARD_ICONS: BoardIconDef[] = [
     category: "DevOps",
     color: "#94a3b8",
     svg: `<circle cx="12" cy="12" r="3"/><path d="M12 1v6m0 6v6M4.22 4.22l4.24 4.24m7.08 7.08 4.24 4.24M1 12h6m6 0h6M4.22 19.78l4.24-4.24m7.08-7.08 4.24-4.24"/>`,
+  },
+  {
+    name: "kubernetes-cluster",
+    label: "Container Cluster",
+    category: "DevOps",
+    color: "#60a5fa",
+    svg: `<circle cx="12" cy="12" r="3"/><circle cx="12" cy="3" r="1.5"/><circle cx="20" cy="8" r="1.5"/><circle cx="17" cy="19" r="1.5"/><circle cx="7" cy="19" r="1.5"/><circle cx="4" cy="8" r="1.5"/><path d="m12 9V4.5m2.6 6 4-2.2m-5.3 6.4 2.5 3.5m-7.4-3.5-2.5 3.5m2.4-9.7-4-2.2"/>`,
+  },
+  {
+    name: "observability",
+    label: "Observability",
+    category: "DevOps",
+    color: "#2dd4bf",
+    svg: `<path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 6-7"/><circle cx="7" cy="14" r="1"/><circle cx="11" cy="10" r="1"/><circle cx="14" cy="13" r="1"/><circle cx="20" cy="6" r="1"/>`,
+  },
+  {
+    name: "distributed-trace",
+    label: "Distributed Trace",
+    category: "DevOps",
+    color: "#a78bfa",
+    svg: `<path d="M3 5h5v4H3zM10 10h5v4h-5zM17 15h5v4h-5z"/><path d="M8 7h3a2 2 0 0 1 2 2v1m2 3h2a2 2 0 0 1 2 2v0"/>`,
   },
 
   // Security

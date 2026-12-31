@@ -124,6 +124,16 @@ html.dark .cta-primary:hover {
   background: linear-gradient(#1a1826, #1a1826) padding-box, var(--spectrum) border-box;
 }
 
+html.dark .cta-primary.export-button {
+  background: #ff4d1a;
+  border: 1px solid #161512;
+  color: #fff;
+}
+
+html.dark .cta-primary.export-button:hover {
+  background: #ff6236;
+}
+
 /* Subtle wireframe background grid for landing hero */
 .blueprint-grid {
   background-image:

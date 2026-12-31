@@ -61,7 +61,7 @@ export function Toolbar({ onUploadImage }: { onUploadImage: () => void }) {
     { tool: "diamond", label: "Diamond", shortcut: "D", icon: Diamond },
     { tool: "ellipse", label: "Ellipse", shortcut: "O", icon: Circle },
     { tool: "sticky", label: "Sticky Note", shortcut: "S", icon: StickyNote },
-    { tool: "code", label: "Code Snippet", icon: Code2 },
+    { tool: "code", label: "Code Snippet", shortcut: "C", icon: Code2 },
     { tool: "arrow", label: "Arrow", shortcut: "A", icon: ArrowRight },
     { tool: "line", label: "Line", shortcut: "L", icon: Minus },
     { tool: "freedraw", label: "Pen", shortcut: "P", icon: PenTool },
