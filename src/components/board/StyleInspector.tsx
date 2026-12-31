@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  CODE_LANGUAGE_OPTIONS,
   FILL_PALETTE,
   HIGHLIGHTER_COLORS,
   STICKY_COLORS,
@@ -47,6 +48,8 @@ export function StyleInspector() {
   const groupSelected = useBoardStore((s) => s.groupSelected);
   const ungroupSelected = useBoardStore((s) => s.ungroupSelected);
   const setEditingId = useBoardStore((s) => s.setEditingId);
+  const updateElement = useBoardStore((s) => s.updateElement);
+  const commitHistory = useBoardStore((s) => s.commitHistory);
 
   const board = boards.find((b) => b.id === activeBoardId) || boards[0];
   const selected = board.elements.filter((el) => selectedIds.includes(el.id));
@@ -302,6 +305,40 @@ export function StyleInspector() {
               </div>
             </div>
           </>
+        )}
+
+        {primary?.type === "code" && (
+          <div className="flex flex-col gap-2 pb-3 border-b border-[var(--line)]">
+            <label className="text-[10px] uppercase text-[var(--muted)]">
+              Snippet title
+              <input
+                value={primary.codeTitle ?? "New snippet"}
+                onFocus={commitHistory}
+                onChange={(e) => updateElement(primary.id, { codeTitle: e.target.value })}
+                placeholder="Snippet title"
+                className="mt-1 h-7 w-full px-2 border border-[var(--line)] bg-[var(--surface)] text-[11px] normal-case text-[var(--ink)] outline-none focus:border-[var(--accent)]"
+              />
+            </label>
+            <label className="text-[10px] uppercase text-[var(--muted)]">
+              Language
+              <select
+                value={primary.codeLanguage || "TypeScript"}
+                onFocus={commitHistory}
+                onChange={(e) => updateElement(primary.id, { codeLanguage: e.target.value })}
+                className="mt-1 h-7 w-full px-2 border border-[var(--line)] bg-[var(--surface)] text-[11px] normal-case text-[var(--ink)] outline-none focus:border-[var(--accent)]"
+              >
+                {!CODE_LANGUAGE_OPTIONS.some((language) => language === (primary.codeLanguage || "TypeScript")) && (
+                  <option value={primary.codeLanguage}>{primary.codeLanguage}</option>
+                )}
+                {CODE_LANGUAGE_OPTIONS.map((language) => (
+                  <option key={language} value={language}>{language}</option>
+                ))}
+              </select>
+            </label>
+            <p className="text-[9px] leading-relaxed text-[var(--muted)]">
+              Double-click the title to rename it or the card body to edit code.
+            </p>
+          </div>
         )}
 
         {/* Typography */}

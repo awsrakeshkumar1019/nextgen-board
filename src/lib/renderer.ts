@@ -11,18 +11,17 @@ import type {
   Viewport,
 } from "@/types/board";
 import {
-  getAnchorPoint,
   getArrowPoints,
   getCurvedControlPoint,
   getElbowPoints,
   getElementBox,
   getResolvedFontFamily,
-  isBindableShape,
   isLightColor,
   isTranslucentColor,
   resolveAdaptiveColor,
 } from "@/lib/geometry";
 import { getBoardIcon, iconToSvgDataUrl } from "@/lib/icons";
+import { getCodeTokenColor, tokenizeCode } from "@/lib/codeHighlight";
 
 const imageCache = new Map<string, HTMLImageElement>();
 
@@ -522,6 +521,77 @@ export function drawElement(
     return;
   }
 
+  if (el.type === "code") {
+    const cardFill = fill === "transparent" ? (theme === "dark" ? "#11131c" : "#fffdf8") : fill;
+    const headerFill = theme === "dark" ? "#1b1d29" : "#f0ede4";
+    const headerText = theme === "dark" ? "#e5e7eb" : "#292722";
+    const mutedText = theme === "dark" ? "#9295a5" : "#777267";
+    const headerH = Math.min(44, Math.max(34, h * 0.18));
+    const fontSize = el.fontSize || 13;
+
+    ctx.save();
+    traceRoundedRect(ctx, x, y, w, h, 12);
+    ctx.fillStyle = cardFill;
+    ctx.fill();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = Math.max(1, el.strokeWidth);
+    ctx.stroke();
+    ctx.save();
+    traceRoundedRect(ctx, x, y, w, h, 12);
+    ctx.clip();
+    ctx.fillStyle = headerFill;
+    ctx.fillRect(x, y, w, headerH);
+    ctx.restore();
+
+    for (const [i, color] of ["#fb7185", "#fbbf24", "#34d399"].entries()) {
+      ctx.beginPath();
+      ctx.fillStyle = color;
+      ctx.arc(x + 15 + i * 12, y + headerH / 2, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const fam = getResolvedFontFamily("mono");
+    ctx.font = `600 ${Math.max(10, fontSize * 0.82)}px ${fam}`;
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    ctx.fillStyle = headerText;
+    ctx.fillText(el.codeTitle || "Snippet", x + 54, y + headerH / 2, Math.max(24, w - 160));
+    ctx.textAlign = "right";
+    ctx.fillStyle = theme === "dark" ? "#a5b4fc" : "#5b50a1";
+    ctx.fillText(el.codeLanguage || "text", x + w - 14, y + headerH / 2, Math.max(20, w * 0.28));
+
+    if (!isEditing && el.text) {
+      const lineHeight = fontSize * 1.55;
+      const bodyY = y + headerH + 10;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x + 8, bodyY, Math.max(0, w - 16), Math.max(0, h - headerH - 18));
+      ctx.clip();
+      ctx.font = `${fontSize}px ${fam}`;
+      ctx.textBaseline = "top";
+      const lines = tokenizeCode(el.text, el.codeLanguage || "text");
+      const maxLines = Math.max(0, Math.ceil((h - headerH - 18) / lineHeight));
+      lines.slice(0, maxLines).forEach((line, i) => {
+        const lineY = bodyY + i * lineHeight;
+        ctx.textAlign = "right";
+        ctx.fillStyle = mutedText;
+        ctx.fillText(String(i + 1), x + 30, lineY);
+        ctx.textAlign = "left";
+        let tokenX = x + 40;
+        for (const token of line) {
+          ctx.fillStyle = getCodeTokenColor(token.kind, theme);
+          ctx.fillText(token.text, tokenX, lineY);
+          tokenX += ctx.measureText(token.text).width;
+        }
+      });
+      ctx.restore();
+    }
+
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
   // Sticky Note
   if (el.type === "sticky") {
     ctx.save();
@@ -745,29 +815,22 @@ export function drawSelectionOverlay(
   viewport: Viewport,
   marquee: BoundingBox | null,
   hoverAnchor: { point: Point } | null,
-  allElements: BoardElement[],
-  showAnchors: boolean
+  hoverTargetId: string | null,
+  allElements: BoardElement[]
 ) {
   const accent = "#7c3aed";
   const accentAlt = "#38bdf8";
 
-  // Anchor points on bindable shapes when drawing arrows
-  if (showAnchors) {
-    for (const el of allElements) {
-      if (!isBindableShape(el)) continue;
-      for (const anchor of ["top", "right", "bottom", "left"] as const) {
-        const ap = getAnchorPoint(el, anchor);
-        ctx.save();
-        ctx.fillStyle = "rgba(56, 189, 248, 0.18)";
-        ctx.strokeStyle = accentAlt;
-        ctx.lineWidth = 1.5 / viewport.zoom;
-        ctx.beginPath();
-        ctx.arc(ap.x, ap.y, 4.5 / viewport.zoom, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
+  const hoverTarget = allElements.find((el) => el.id === hoverTargetId);
+  if (hoverTarget) {
+    const box = getElementBox(hoverTarget);
+    const pad = 4 / viewport.zoom;
+    ctx.save();
+    ctx.strokeStyle = accentAlt;
+    ctx.lineWidth = 2 / viewport.zoom;
+    ctx.setLineDash([5 / viewport.zoom, 3 / viewport.zoom]);
+    ctx.strokeRect(box.minX - pad, box.minY - pad, box.width + pad * 2, box.height + pad * 2);
+    ctx.restore();
   }
 
   if (hoverAnchor) {

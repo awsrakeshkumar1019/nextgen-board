@@ -9,6 +9,7 @@ import { CanvasStage, insertImageFile } from "@/components/board/CanvasStage";
 import { StyleInspector } from "@/components/board/StyleInspector";
 import { IconDrawer } from "@/components/board/IconDrawer";
 import { DocPanel } from "@/components/board/DocPanel";
+import { BookmarksPanel } from "@/components/board/BookmarksPanel";
 import { BottomHud } from "@/components/board/BottomHud";
 import { BoardModals } from "@/components/board/BoardModals";
 import { screenToWorld } from "@/lib/geometry";
@@ -18,6 +19,7 @@ export function BoardWorkspace() {
   const searchParams = useSearchParams();
   const hydrate = useBoardStore((s) => s.hydrate);
   const hydrated = useBoardStore((s) => s.hydrated);
+  const zenMode = useBoardStore((s) => s.zenMode);
   const loadTemplate = useBoardStore((s) => s.loadTemplate);
   const addElement = useBoardStore((s) => s.addElement);
   const getActiveBoard = useBoardStore((s) => s.getActiveBoard);
@@ -194,6 +196,7 @@ export function BoardWorkspace() {
       <StyleInspector />
       <IconDrawer />
       <DocPanel />
+      <BookmarksPanel key={zenMode ? "zen" : "normal"} />
       <BottomHud />
       <BoardModals onUploadImage={handleOpenUpload} />
     </div>

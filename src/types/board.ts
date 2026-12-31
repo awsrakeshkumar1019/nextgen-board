@@ -13,6 +13,7 @@ export type ToolType =
   | "cloud"
   | "callout"
   | "frame"
+  | "code"
   | "sticky"
   | "arrow"
   | "line"
@@ -35,6 +36,7 @@ export type ShapeElementType =
   | "cloud"
   | "callout"
   | "frame"
+  | "code"
   | "sticky";
 
 export type ElementType =
@@ -115,7 +117,37 @@ export interface BoardElement {
   iconName?: string;
   iconCategory?: string;
   iconColor?: string;
+
+  // Code snippet card
+  codeTitle?: string;
+  codeLanguage?: string;
 }
+
+export interface BoardBookmark {
+  id: string;
+  title: string;
+  content: string;
+  kind: "text" | "url" | "markdown";
+  color: string;
+  createdAt: number;
+}
+
+export const CODE_LANGUAGE_OPTIONS = [
+  "TypeScript",
+  "JavaScript",
+  "Python",
+  "C",
+  "C++",
+  "Java",
+  "C#",
+  "Go",
+  "Rust",
+  "SQL",
+  "Bash",
+  "JSON",
+  "YAML",
+  "Plain text",
+] as const;
 
 export interface Viewport {
   x: number;
@@ -146,6 +178,7 @@ export interface BoardDocument {
   name: string;
   elements: BoardElement[];
   markdown: string;
+  bookmarks?: BoardBookmark[];
   viewport: Viewport;
   gridStyle: GridStyle;
   snapToGrid: boolean;
@@ -182,6 +215,7 @@ export const SHAPE_TOOLS: ToolType[] = [
   "cloud",
   "callout",
   "frame",
+  "code",
   "sticky",
 ];
 

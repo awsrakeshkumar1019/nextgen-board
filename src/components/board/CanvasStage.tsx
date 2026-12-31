@@ -9,7 +9,7 @@ import type {
   Point,
   ToolType,
 } from "@/types/board";
-import { HIGHLIGHTER_COLORS, SHAPE_TOOLS, STICKY_COLORS } from "@/types/board";
+import { CODE_LANGUAGE_OPTIONS, HIGHLIGHTER_COLORS, SHAPE_TOOLS, STICKY_COLORS } from "@/types/board";
 import { useBoardStore } from "@/store/useBoardStore";
 import {
   boxesIntersect,
@@ -17,6 +17,7 @@ import {
   getArrowPoints,
   getElementBox,
   getSelectionBox,
+  isBindableShape,
   hitTestElement,
   hitTestHandle,
   screenToWorld,
@@ -64,6 +65,16 @@ interface ContextMenuState {
   x: number;
   y: number;
   elementId: string | null;
+}
+
+function centerTextareaVertically(textarea: HTMLTextAreaElement) {
+  const editorHeight = textarea.style.height;
+  const boxHeight = textarea.clientHeight;
+  textarea.style.paddingTop = "0px";
+  textarea.style.height = "auto";
+  const contentHeight = textarea.scrollHeight;
+  textarea.style.height = editorHeight;
+  textarea.style.paddingTop = `${Math.max(0, (boxHeight - contentHeight) / 2)}px`;
 }
 
 export function insertImageFile(
@@ -146,15 +157,20 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const codeTitleInputRef = useRef<HTMLInputElement | null>(null);
 
   const dragRef = useRef<DragMode>({ kind: "none" });
   const erasingSetRef = useRef<Set<string>>(new Set());
   const laserPointsRef = useRef<LaserPoint[]>([]);
+  const hoverTargetIdRef = useRef<string | null>(null);
   const hoverAnchorRef = useRef<{ point: Point; binding: { elementId: string; anchor: "top" | "right" | "bottom" | "left" | "center" } } | null>(null);
   const rafRef = useRef<number | null>(null);
+  const pendingEmptyTextIdRef = useRef<string | null>(null);
+  const preserveEmptyTextOnBlurRef = useRef<string | null>(null);
 
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [cursorStyle, setCursorStyle] = useState<string>("default");
+  const [editingCodeTitleId, setEditingCodeTitleId] = useState<string | null>(null);
   const [renderTick, setRenderTick] = useState(0);
   const [marquee, setMarquee] = useState<BoundingBox | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -235,12 +251,6 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
     // Selection overlay
     const selected = elements.filter((el) => selectedIds.includes(el.id));
     const selBox = getSelectionBox(selected);
-    const showAnchors =
-      activeTool === "arrow" ||
-      activeTool === "line" ||
-      (dragRef.current.kind === "resize" &&
-        (dragRef.current.handle === "start" || dragRef.current.handle === "end"));
-
     drawSelectionOverlay(
       ctx,
       selected,
@@ -248,8 +258,8 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
       viewport,
       marquee,
       hoverAnchorRef.current,
-      elements,
-      showAnchors
+      hoverTargetIdRef.current,
+      elements
     );
 
     // Laser trail
@@ -259,11 +269,24 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
 
     ctx.restore();
     ctx.restore();
-  }, [elements, viewport, gridStyle, theme, selectedIds, editingId, activeTool, marquee, scheduleRedraw]);
+  }, [elements, viewport, gridStyle, theme, selectedIds, editingId, marquee, scheduleRedraw]);
 
   useEffect(() => {
     renderCanvas();
   }, [renderCanvas, renderTick]);
+
+  useEffect(() => {
+    const resizingArrowEndpoint =
+      dragRef.current.kind === "resize" &&
+      (dragRef.current.handle === "start" || dragRef.current.handle === "end");
+    if (activeTool !== "arrow" && activeTool !== "line" && !resizingArrowEndpoint) {
+      if (hoverAnchorRef.current || hoverTargetIdRef.current) {
+        hoverAnchorRef.current = null;
+        hoverTargetIdRef.current = null;
+        scheduleRedraw();
+      }
+    }
+  }, [activeTool, scheduleRedraw]);
 
   // Resize observer
   useEffect(() => {
@@ -300,6 +323,15 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
     }
   }, [editingId]);
 
+  useEffect(() => {
+    if (editingCodeTitleId) {
+      requestAnimationFrame(() => {
+        codeTitleInputRef.current?.focus();
+        codeTitleInputRef.current?.select();
+      });
+    }
+  }, [editingCodeTitleId]);
+
   // Paste image / SVG from clipboard
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -332,8 +364,16 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
     if (el) {
       const trimmed = val.trimEnd();
       if (el.type === "text" && !trimmed) {
-        deleteElements([el.id]);
+        if (el.text) {
+          deleteElements([el.id]);
+        } else {
+          pendingEmptyTextIdRef.current = el.id;
+        }
       } else {
+        if (pendingEmptyTextIdRef.current === el.id) {
+          pendingEmptyTextIdRef.current = null;
+          preserveEmptyTextOnBlurRef.current = null;
+        }
         // Auto-expand standalone text box height/width
         if (el.type === "text") {
           const lines = (trimmed || " ").split("\n");
@@ -351,6 +391,30 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
     }
     setEditingId(null);
   }, [editingId, elements, deleteElements, updateElement, setEditingId]);
+
+  const discardPendingEmptyText = useCallback((id: string) => {
+    if (pendingEmptyTextIdRef.current !== id) return;
+    pendingEmptyTextIdRef.current = null;
+    if (preserveEmptyTextOnBlurRef.current === id) preserveEmptyTextOnBlurRef.current = null;
+    deleteElements([id]);
+    setSelectedIds(useBoardStore.getState().selectedIds.filter((selectedId) => selectedId !== id));
+  }, [deleteElements, setSelectedIds]);
+
+  const handleTextEditorBlur = useCallback(() => {
+    const id = editingId;
+    const isEmptyText = elements.some((el) => el.id === id && el.type === "text") &&
+      !(textareaRef.current?.value.trim());
+    finishTextEditing();
+    if (!id || !isEmptyText) return;
+
+    requestAnimationFrame(() => {
+      if (preserveEmptyTextOnBlurRef.current === id) {
+        preserveEmptyTextOnBlurRef.current = null;
+        return;
+      }
+      discardPendingEmptyText(id);
+    });
+  }, [editingId, elements, finishTextEditing, discardPendingEmptyText]);
 
   const getLocalScreen = (e: React.PointerEvent | React.WheelEvent | React.DragEvent): Point => {
     const rect = containerRef.current!.getBoundingClientRect();
@@ -380,6 +444,44 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
     const sp = getLocalScreen(e);
     const wp = screenToWorld(sp.x, sp.y, viewport);
     const tool = spacePressed || e.button === 1 ? "hand" : activeTool;
+
+    const pendingEmptyTextId = pendingEmptyTextIdRef.current;
+    if (pendingEmptyTextId) {
+      const pendingText = elements.find((el) => el.id === pendingEmptyTextId);
+      if (pendingText) {
+        const handle = hitTestHandle(pendingText, getSelectionBox([pendingText]), wp, viewport.zoom);
+        if (handle) {
+          preserveEmptyTextOnBlurRef.current = pendingEmptyTextId;
+        } else {
+          const box = getElementBox(pendingText);
+          const inside =
+            wp.x >= box.minX &&
+            wp.x <= box.maxX &&
+            wp.y >= box.minY &&
+            wp.y <= box.maxY;
+          if (inside) {
+            preserveEmptyTextOnBlurRef.current = null;
+            setSelectedIds([pendingEmptyTextId]);
+            setEditingId(pendingEmptyTextId);
+            return;
+          }
+        }
+        if (!handle && editingId === pendingEmptyTextId) {
+          requestAnimationFrame(() => {
+            if (preserveEmptyTextOnBlurRef.current !== pendingEmptyTextId) {
+              discardPendingEmptyText(pendingEmptyTextId);
+            }
+          });
+          return;
+        }
+        if (!handle) {
+          discardPendingEmptyText(pendingEmptyTextId);
+          return;
+        }
+      } else {
+        pendingEmptyTextIdRef.current = null;
+      }
+    }
 
     if (tool === "hand") {
       dragRef.current = { kind: "pan", startScreen: sp, startVp: { x: viewport.x, y: viewport.y } };
@@ -512,6 +614,7 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
       const sy = snapValue(wp.y, snapToGrid);
       const isSticky = tool === "sticky";
       const isFrame = tool === "frame";
+      const isCode = tool === "code";
       const bg = isSticky
         ? STICKY_COLORS.includes(toolStyle.backgroundColor)
           ? toolStyle.backgroundColor
@@ -538,11 +641,13 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
           borderRadius: toolStyle.borderRadius,
           seed: Math.floor(Math.random() * 10000),
           text: isFrame ? "Section Frame" : "",
+          codeTitle: isCode ? "New snippet" : undefined,
+          codeLanguage: isCode ? "TypeScript" : undefined,
           textColor: isSticky ? "#18181b" : undefined,
-          fontSize: isSticky ? 18 : isFrame ? 12 : toolStyle.fontSize,
-          fontFamily: isSticky ? "hand" : isFrame ? "mono" : toolStyle.fontFamily,
+          fontSize: isSticky ? 18 : isFrame ? 12 : isCode ? 13 : toolStyle.fontSize,
+          fontFamily: isSticky ? "hand" : isFrame || isCode ? "mono" : toolStyle.fontFamily,
           fontWeight: toolStyle.fontWeight,
-          textAlign: toolStyle.textAlign,
+          textAlign: isCode ? "left" : toolStyle.textAlign,
         },
         false
       );
@@ -603,13 +708,31 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
     const wp = screenToWorld(sp.x, sp.y, viewport);
     const drag = dragRef.current;
 
-    // Hover anchor preview when arrow/line tool active
-    if (activeTool === "arrow" || activeTool === "line") {
-      const exclude = drag.kind === "create" ? new Set([drag.id]) : new Set<string>();
+    const connecting =
+      activeTool === "arrow" ||
+      activeTool === "line" ||
+      (drag.kind === "resize" && (drag.handle === "start" || drag.handle === "end"));
+    if (connecting) {
+      const exclude =
+        drag.kind === "create"
+          ? new Set([drag.id])
+          : drag.kind === "resize"
+            ? new Set([drag.origEl.id])
+            : new Set<string>();
       const found = findClosestAnchor(wp, elements, exclude, 26 / viewport.zoom);
       hoverAnchorRef.current = found;
+      const target = [...elements]
+        .reverse()
+        .find(
+          (el) =>
+            !exclude.has(el.id) &&
+            isBindableShape(el) &&
+            hitTestElement(el, wp, 10 / viewport.zoom)
+        );
+      hoverTargetIdRef.current = found?.binding.elementId ?? target?.id ?? null;
     } else {
       hoverAnchorRef.current = null;
+      hoverTargetIdRef.current = null;
     }
 
     if (drag.kind === "pan") {
@@ -802,6 +925,8 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
     const drag = dragRef.current;
     dragRef.current = { kind: "none" };
     hoverAnchorRef.current = null;
+    hoverTargetIdRef.current = null;
+    scheduleRedraw();
 
     if (drag.kind === "erase") {
       const toDelete = Array.from(erasingSetRef.current);
@@ -825,8 +950,10 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
       if (created) {
         if (SHAPE_TOOLS.includes(drag.type) && created.width < 12 && created.height < 12) {
           // Click-to-place sensible default size!
-          const defW = drag.type === "sticky" ? 180 : drag.type === "frame" ? 420 : drag.type === "diamond" ? 150 : 160;
-          const defH = drag.type === "sticky" ? 130 : drag.type === "frame" ? 280 : drag.type === "diamond" ? 110 : 88;
+          const defW =
+            drag.type === "code" ? 500 : drag.type === "sticky" ? 180 : drag.type === "frame" ? 420 : drag.type === "diamond" ? 150 : 160;
+          const defH =
+            drag.type === "code" ? 280 : drag.type === "sticky" ? 130 : drag.type === "frame" ? 280 : drag.type === "diamond" ? 110 : 88;
           updateElement(created.id, {
             x: created.x - defW / 2,
             y: created.y - defH / 2,
@@ -868,6 +995,15 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
     if (hit) {
       if (hit.type === "freedraw" || hit.type === "highlighter" || hit.type === "image") return;
       setSelectedIds([hit.id]);
+      if (hit.type === "code") {
+        const headerHeight = Math.min(44, Math.max(34, hit.height * 0.18));
+        if (wp.y <= hit.y + headerHeight) {
+          setEditingId(null);
+          setEditingCodeTitleId(hit.id);
+          return;
+        }
+      }
+      setEditingCodeTitleId(null);
       setEditingId(hit.id);
       return;
     }
@@ -956,18 +1092,85 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
 
   // Compute inline textarea position for editing element
   const editingEl = editingId ? elements.find((e) => e.id === editingId) : null;
+  const editingCodeTitleEl = editingCodeTitleId
+    ? elements.find((el) => el.id === editingCodeTitleId && el.type === "code")
+    : null;
+  const selectedCodeEl = selectedIds.length === 1
+    ? elements.find((el) => el.id === selectedIds[0] && el.type === "code")
+    : null;
   let editorStyle: React.CSSProperties | null = null;
+  let codeTitleEditorStyle: React.CSSProperties | null = null;
+  let codeLanguageEditorStyle: React.CSSProperties | null = null;
+  if (selectedCodeEl) {
+    const headerHeight = Math.min(44, Math.max(34, selectedCodeEl.height * 0.18));
+    const anchor = worldToScreen(
+      selectedCodeEl.x + selectedCodeEl.width - 14,
+      selectedCodeEl.y + headerHeight / 2,
+      viewport
+    );
+    const editorHeight = Math.max(20, headerHeight * 0.72 * viewport.zoom);
+    const editorWidth = Math.max(70, Math.min(128, selectedCodeEl.width * 0.28 * viewport.zoom));
+    codeLanguageEditorStyle = {
+      left: anchor.x - editorWidth,
+      top: anchor.y - editorHeight / 2,
+      width: editorWidth,
+      height: editorHeight,
+      fontSize: `${Math.max(9, (selectedCodeEl.fontSize || 13) * 0.82 * viewport.zoom)}px`,
+    };
+  }
+  if (editingCodeTitleEl) {
+    const headerHeight = Math.min(44, Math.max(34, editingCodeTitleEl.height * 0.18));
+    const anchor = worldToScreen(editingCodeTitleEl.x + 54, editingCodeTitleEl.y + headerHeight / 2, viewport);
+    const editorHeight = Math.max(20, headerHeight * viewport.zoom);
+    codeTitleEditorStyle = {
+      left: anchor.x,
+      top: anchor.y - editorHeight / 2,
+      width: Math.max(24, editingCodeTitleEl.width - 160) * viewport.zoom,
+      height: editorHeight,
+      fontSize: `${Math.max(10, (editingCodeTitleEl.fontSize || 13) * 0.82 * viewport.zoom)}px`,
+      lineHeight: `${editorHeight}px`,
+    };
+  }
   if (editingEl) {
     const box = getElementBox(editingEl);
     const isArrow = editingEl.type === "arrow" || editingEl.type === "line";
     const isFrame = editingEl.type === "frame";
-    const anchorPos = isArrow
+    const isCode = editingEl.type === "code";
+    const isCenteredShape =
+      !isFrame &&
+      !isCode &&
+      editingEl.type !== "arrow" &&
+      editingEl.type !== "line" &&
+      editingEl.type !== "text" &&
+      editingEl.type !== "image" &&
+      editingEl.type !== "icon" &&
+      editingEl.type !== "freedraw" &&
+      editingEl.type !== "highlighter";
+    const codeHeaderHeight = Math.min(44, Math.max(34, box.height * 0.18));
+    const anchorPos = isCode
+      ? { x: box.minX + 42, y: box.minY + codeHeaderHeight + 10 }
+      : isArrow
       ? getArrowPoints(editingEl).mid
       : isFrame
         ? { x: box.minX + 10, y: box.minY - 26 }
         : { x: box.minX, y: box.minY };
     const sp = worldToScreen(anchorPos.x, anchorPos.y, viewport);
     const fs = (editingEl.fontSize || 15) * viewport.zoom;
+    const editorFontSize = Math.max(12, fs);
+    const editorHeight = isCode
+      ? Math.max(32, (box.height - codeHeaderHeight - 18) * viewport.zoom)
+      : isArrow
+        ? 36
+        : isFrame
+          ? 28
+          : Math.max(40, box.height * viewport.zoom);
+    const editorWidth = isCode
+      ? Math.max(60, (box.width - 56) * viewport.zoom)
+      : isArrow
+        ? 180
+        : isFrame
+          ? 220
+          : Math.max(120, box.width * viewport.zoom);
     const fam =
       editingEl.fontFamily === "mono"
         ? "var(--font-mono), monospace"
@@ -977,14 +1180,22 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
     editorStyle = {
       left: isArrow ? sp.x - 90 : sp.x,
       top: isArrow ? sp.y - 18 : sp.y,
-      width: isArrow ? 180 : isFrame ? 220 : Math.max(120, box.width * viewport.zoom),
-      height: isArrow ? 36 : isFrame ? 28 : Math.max(40, box.height * viewport.zoom),
-      fontSize: `${Math.max(12, fs)}px`,
-      fontFamily: fam,
-      textAlign: isFrame ? "left" : editingEl.textAlign || "center",
+      width: editorWidth,
+      height: editorHeight,
+      fontSize: `${editorFontSize}px`,
+      lineHeight: `${editorFontSize * 1.3}px`,
+      paddingTop: isCenteredShape
+        ? Math.max(0, (editorHeight - editorFontSize * 1.3 * (editingEl.text || "").split("\n").length) / 2)
+        : 0,
+      fontFamily: isCode ? "var(--font-mono), monospace" : fam,
+      textAlign: isFrame || isCode ? "left" : isCenteredShape ? "center" : editingEl.textAlign || "center",
       color:
         editingEl.type === "sticky"
           ? "#18181b"
+          : isCode
+            ? theme === "dark"
+              ? "#e5e7eb"
+              : "#1f2937"
           : theme === "dark"
             ? "#f8fafc"
             : "#161512",
@@ -994,6 +1205,7 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
   return (
     <div
       ref={containerRef}
+      data-board-canvas-stage
       className="relative flex-1 w-full h-full overflow-hidden select-none"
       onDragOver={(e) => {
         e.preventDefault();
@@ -1010,6 +1222,13 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
+        onPointerLeave={() => {
+          if (dragRef.current.kind === "none") {
+            hoverAnchorRef.current = null;
+            hoverTargetIdRef.current = null;
+            scheduleRedraw();
+          }
+        }}
         onDoubleClick={handleDoubleClick}
         onWheel={handleWheel}
         onContextMenu={handleContextMenu}
@@ -1037,21 +1256,74 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
       )}
 
       {/* Inline text editor */}
+      {selectedCodeEl && codeLanguageEditorStyle && (
+        <select
+          aria-label="Code language"
+          title="Choose code language"
+          value={selectedCodeEl.codeLanguage || "TypeScript"}
+          onFocus={commitHistory}
+          onChange={(e) => updateElement(selectedCodeEl.id, { codeLanguage: e.target.value })}
+          style={codeLanguageEditorStyle}
+          className="absolute z-40 cursor-pointer border-b border-dotted border-[var(--accent-text)] bg-[var(--hud-bg)] px-1 text-right font-mono text-[var(--accent-text)] outline-none"
+        >
+          {!CODE_LANGUAGE_OPTIONS.some((language) => language === (selectedCodeEl.codeLanguage || "TypeScript")) && (
+            <option value={selectedCodeEl.codeLanguage}>{selectedCodeEl.codeLanguage}</option>
+          )}
+          {CODE_LANGUAGE_OPTIONS.map((language) => (
+            <option key={language} value={language}>{language}</option>
+          ))}
+        </select>
+      )}
+      {editingCodeTitleEl && codeTitleEditorStyle && (
+        <input
+          ref={codeTitleInputRef}
+          value={editingCodeTitleEl.codeTitle ?? ""}
+          placeholder="Snippet"
+          onFocus={commitHistory}
+          onChange={(e) => updateElement(editingCodeTitleEl.id, { codeTitle: e.target.value })}
+          onBlur={() => setEditingCodeTitleId(null)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === "Escape") {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
+          }}
+          style={codeTitleEditorStyle}
+          className="absolute z-40 border border-[var(--accent)] bg-[var(--surface)] px-1 font-mono font-semibold text-[var(--ink)] outline-none"
+        />
+      )}
       {editingEl && editorStyle && (
         <textarea
           key={editingEl.id}
           ref={textareaRef}
+          rows={1}
           defaultValue={editingEl.text || ""}
-          onBlur={finishTextEditing}
+          onBlur={handleTextEditorBlur}
           onKeyDown={(e) => {
             if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
               e.preventDefault();
-              finishTextEditing();
+              if (editingEl.type === "text" && !(textareaRef.current?.value.trim())) {
+                pendingEmptyTextIdRef.current = editingEl.id;
+                discardPendingEmptyText(editingEl.id);
+                setEditingId(null);
+              } else {
+                finishTextEditing();
+              }
             }
           }}
-          placeholder={editingEl.type === "arrow" ? "Label…" : "Type text…"}
+          onInput={(e) => {
+            if (
+              SHAPE_TOOLS.some((shapeTool) => shapeTool === editingEl.type) &&
+              editingEl.type !== "frame" &&
+              editingEl.type !== "code"
+            ) {
+              centerTextareaVertically(e.currentTarget);
+            }
+          }}
           style={editorStyle}
-          className="absolute z-40 resize-none bg-[var(--surface)]/80 backdrop-blur-sm border border-[var(--accent)] rounded-md p-2 outline-none leading-snug font-semibold shadow-lg"
+          className={`absolute z-40 resize-none border-0 bg-transparent p-0 outline-none shadow-none ${
+            editingEl.type === "code" ? "font-mono font-normal" : "font-semibold"
+          }`}
         />
       )}
 

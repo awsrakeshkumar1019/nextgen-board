@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   ArrowRight,
   Circle,
+  Code2,
   Cloud,
   Database,
   Diamond,
@@ -53,13 +54,14 @@ export function Toolbar({ onUploadImage }: { onUploadImage: () => void }) {
 
   const isShapeActive = EXTRA_SHAPES.some((s) => s.tool === activeTool);
 
-  const primaryTools: { tool: ToolType; label: string; shortcut: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  const primaryTools: { tool: ToolType; label: string; shortcut?: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { tool: "select", label: "Select", shortcut: "V", icon: MousePointer2 },
     { tool: "hand", label: "Pan Hand", shortcut: "H", icon: Hand },
     { tool: "rectangle", label: "Rectangle", shortcut: "R", icon: Square },
     { tool: "diamond", label: "Diamond", shortcut: "D", icon: Diamond },
     { tool: "ellipse", label: "Ellipse", shortcut: "O", icon: Circle },
     { tool: "sticky", label: "Sticky Note", shortcut: "S", icon: StickyNote },
+    { tool: "code", label: "Code Snippet", icon: Code2 },
     { tool: "arrow", label: "Arrow", shortcut: "A", icon: ArrowRight },
     { tool: "line", label: "Line", shortcut: "L", icon: Minus },
     { tool: "freedraw", label: "Pen", shortcut: "P", icon: PenTool },
@@ -82,7 +84,7 @@ export function Toolbar({ onUploadImage }: { onUploadImage: () => void }) {
               setActiveTool(item.tool);
               setShapeMenuOpen(false);
             }}
-            title={`${item.label} (${item.shortcut})`}
+            title={item.shortcut ? `${item.label} (${item.shortcut})` : item.label}
             aria-label={item.label}
             className={`relative w-9 h-9 shrink-0 flex items-center justify-center transition-colors cursor-pointer ${
               active
@@ -91,9 +93,11 @@ export function Toolbar({ onUploadImage }: { onUploadImage: () => void }) {
             }`}
           >
             <Icon className="w-[17px] h-[17px]" />
-            <span className="absolute bottom-0.5 right-0.5 font-mono text-[8px] opacity-55 leading-none">
-              {item.shortcut}
-            </span>
+            {item.shortcut && (
+              <span className="absolute bottom-0.5 right-0.5 font-mono text-[8px] opacity-55 leading-none">
+                {item.shortcut}
+              </span>
+            )}
           </button>
         );
       })}

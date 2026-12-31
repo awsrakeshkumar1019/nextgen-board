@@ -1,7 +1,7 @@
 export interface BoardIconDef {
   name: string;
   label: string;
-  category: "Cloud" | "Data" | "AI & Web3" | "DevOps" | "Security" | "UI & Flow";
+  category: "Cloud" | "Data" | "AI & Web3" | "AI & Agents" | "DevOps" | "Security" | "UI & Flow";
   color: string;
   /** SVG inner markup using viewBox="0 0 24 24", stroke="currentColor" */
   svg: string;
@@ -151,6 +151,13 @@ export const BOARD_ICONS: BoardIconDef[] = [
     color: "#10b981",
     svg: `<path d="M22 8.35V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.35A2 2 0 0 1 3.26 6.5l8-3.2a2 2 0 0 1 1.48 0l8 3.2A2 2 0 0 1 22 8.35Z"/><path d="M6 18h12"/><path d="M6 14h12"/>`,
   },
+  {
+    name: "vector-database",
+    label: "Vector Database",
+    category: "Data",
+    color: "#2dd4bf",
+    svg: `<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/><circle cx="8" cy="8" r=".7"/><circle cx="13" cy="6" r=".7"/><circle cx="17" cy="9" r=".7"/>`,
+  },
 
   // AI & Web3
   {
@@ -224,6 +231,43 @@ export const BOARD_ICONS: BoardIconDef[] = [
     svg: `<circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/>`,
   },
 
+  // AI & Agents
+  {
+    name: "langchain",
+    label: "LangChain",
+    category: "AI & Agents",
+    color: "#22c55e",
+    svg: `<path d="M8.5 8.5 6 6a4 4 0 0 0-5.7 5.7l4 4a4 4 0 0 0 5.7 0l2-2"/><path d="m15.5 15.5 2.5 2.5a4 4 0 0 0 5.7-5.7l-4-4a4 4 0 0 0-5.7 0l-2 2"/><path d="m9 15 6-6"/>`,
+  },
+  {
+    name: "langgraph",
+    label: "LangGraph",
+    category: "AI & Agents",
+    color: "#14b8a6",
+    svg: `<circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="12" cy="10" r="2"/><path d="M6.5 6.5 10.5 9"/><path d="m13.5 9 4-2.5"/><path d="m12 12 0 5"/>`,
+  },
+  {
+    name: "agentic-ai",
+    label: "Agentic AI",
+    category: "AI & Agents",
+    color: "#8b5cf6",
+    svg: `<rect x="5" y="7" width="14" height="12" rx="3"/><path d="M12 3v4"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><path d="M9 16h6"/><path d="M3 12a9 9 0 0 1 2-5"/><path d="m3 7 2 .3L5.5 5"/><path d="M21 12a9 9 0 0 1-2 5"/><path d="m21 17-2-.3-.5 2.3"/>`,
+  },
+  {
+    name: "rag",
+    label: "RAG Pipeline",
+    category: "AI & Agents",
+    color: "#38bdf8",
+    svg: `<path d="M5 3h9l5 5v13H5z"/><path d="M14 3v5h5"/><path d="M8 12h7M8 16h4"/><path d="M2 10v10"/><path d="m0 18 2 2 2-2"/>`,
+  },
+  {
+    name: "ai-tools",
+    label: "AI Tools",
+    category: "AI & Agents",
+    color: "#f59e0b",
+    svg: `<path d="M14.7 6.3a5 5 0 0 0-6.4 6.4L2 19l3 3 6.3-6.3a5 5 0 0 0 6.4-6.4L14 13l-3-3z"/><circle cx="19" cy="5" r="2"/>`,
+  },
+
   // DevOps
   {
     name: "git",
@@ -245,6 +289,20 @@ export const BOARD_ICONS: BoardIconDef[] = [
     category: "DevOps",
     color: "#818cf8",
     svg: `<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>`,
+  },
+  {
+    name: "code-file",
+    label: "Code File",
+    category: "DevOps",
+    color: "#818cf8",
+    svg: `<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m10 13-2 2 2 2"/><path d="m14 17 2-2-2-2"/>`,
+  },
+  {
+    name: "pipeline",
+    label: "Pipeline",
+    category: "DevOps",
+    color: "#22c55e",
+    svg: `<rect x="2" y="4" width="5" height="5" rx="1"/><rect x="17" y="15" width="5" height="5" rx="1"/><circle cx="12" cy="12" r="2.5"/><path d="M7 6.5h2a3 3 0 0 1 3 3V9.5"/><path d="M14.5 12h1.5a3 3 0 0 1 3 3"/>`,
   },
   {
     name: "workflow",
@@ -377,6 +435,27 @@ export const BOARD_ICONS: BoardIconDef[] = [
     svg: `<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/>`,
   },
   {
+    name: "files",
+    label: "Files",
+    category: "UI & Flow",
+    color: "#60a5fa",
+    svg: `<path d="M8 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9"/><path d="M13 7h5l4 4v9a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/><path d="M18 7v4h4"/>`,
+  },
+  {
+    name: "documents",
+    label: "Documents",
+    category: "UI & Flow",
+    color: "#94a3b8",
+    svg: `<path d="M6 3h9l5 5v13H6z"/><path d="M15 3v5h5"/><path d="M9 13h8M9 17h8"/>`,
+  },
+  {
+    name: "website",
+    label: "Website",
+    category: "UI & Flow",
+    color: "#38bdf8",
+    svg: `<rect x="2" y="3" width="20" height="18" rx="2"/><path d="M2 8h20"/><circle cx="5.5" cy="5.5" r=".5"/><circle cx="8.5" cy="5.5" r=".5"/><path d="m8 14 2 2 5-5"/>`,
+  },
+  {
     name: "message",
     label: "Chat / Webhook",
     category: "UI & Flow",
@@ -418,6 +497,7 @@ export const ICON_CATEGORIES = [
   "Cloud",
   "Data",
   "AI & Web3",
+  "AI & Agents",
   "DevOps",
   "Security",
   "UI & Flow",

@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { nanoid } from "nanoid";
 import type {
   BoardDocument,
+  BoardBookmark,
   BoardElement,
   GridStyle,
   ThemeMode,
@@ -24,6 +25,7 @@ function createInitialBoard(): BoardDocument {
     name: "AI Agent Architecture",
     elements: tpl.elements(),
     markdown: tpl.markdown,
+    bookmarks: [],
     viewport: { x: 255, y: 120, zoom: 0.9 },
     gridStyle: "dots",
     snapToGrid: false,
@@ -119,9 +121,11 @@ interface BoardStore {
   setGridStyle: (style: GridStyle) => void;
   toggleSnapToGrid: () => void;
   setMarkdown: (md: string) => void;
+  addBookmark: (bookmark: BoardBookmark) => void;
+  deleteBookmark: (id: string) => void;
 
   // Board CRUD
-  createBoard: (name?: string, elements?: BoardElement[], markdown?: string) => void;
+  createBoard: (name?: string, elements?: BoardElement[], markdown?: string, bookmarks?: BoardBookmark[]) => void;
   switchBoard: (id: string) => void;
   renameBoard: (id: string, name: string) => void;
   duplicateBoard: (id: string) => void;
@@ -328,13 +332,38 @@ export const useBoardStore = create<BoardStore>((set, get) => ({
     });
   },
 
-  createBoard: (name, elements = [], markdown = "# Board Notes\n\nWrite specs, requirements, or diagram snippets here.") => {
+  addBookmark: (bookmark) => {
+    set((s) => {
+      const boards = s.boards.map((b) =>
+        b.id === s.activeBoardId
+          ? { ...b, bookmarks: [...(b.bookmarks ?? []), bookmark], updatedAt: Date.now() }
+          : b
+      );
+      persistBoards(boards, s.activeBoardId);
+      return { boards };
+    });
+  },
+
+  deleteBookmark: (id) => {
+    set((s) => {
+      const boards = s.boards.map((b) =>
+        b.id === s.activeBoardId
+          ? { ...b, bookmarks: (b.bookmarks ?? []).filter((bookmark) => bookmark.id !== id), updatedAt: Date.now() }
+          : b
+      );
+      persistBoards(boards, s.activeBoardId);
+      return { boards };
+    });
+  },
+
+  createBoard: (name, elements = [], markdown = "# Board Notes\n\nWrite specs, requirements, or diagram snippets here.", bookmarks = []) => {
     const id = nanoid(8);
     const board: BoardDocument = {
       id,
       name: name || `Board ${get().boards.length + 1}`,
       elements,
       markdown,
+      bookmarks,
       viewport: { x: 255, y: 120, zoom: 0.9 },
       gridStyle: "dots",
       snapToGrid: false,
@@ -365,7 +394,12 @@ export const useBoardStore = create<BoardStore>((set, get) => ({
   duplicateBoard: (id) => {
     const src = get().boards.find((b) => b.id === id);
     if (!src) return;
-    get().createBoard(`${src.name} (Copy)`, structuredClone(src.elements), src.markdown);
+    get().createBoard(
+      `${src.name} (Copy)`,
+      structuredClone(src.elements),
+      src.markdown,
+      structuredClone(src.bookmarks ?? [])
+    );
   },
 
   deleteBoard: (id) => {

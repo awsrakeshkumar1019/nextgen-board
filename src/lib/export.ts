@@ -9,6 +9,7 @@ import {
 } from "@/lib/geometry";
 import { drawElement, drawGrid } from "@/lib/renderer";
 import { getBoardIcon, iconToSvgDataUrl } from "@/lib/icons";
+import { getCodeTokenColor, tokenizeCode } from "@/lib/codeHighlight";
 
 function escapeXml(str: string): string {
   return str
@@ -125,7 +126,37 @@ export function exportToSvgString(
 
     parts.push(`<g opacity="${opacity}"${transform}>`);
 
-    if (el.type === "rectangle" || el.type === "rounded-rect" || el.type === "sticky" || el.type === "frame") {
+    if (el.type === "code") {
+      const cardFill = fill === "transparent" ? (theme === "dark" ? "#11131c" : "#fffdf8") : fill;
+      const headerFill = theme === "dark" ? "#1b1d29" : "#f0ede4";
+      const headerColor = theme === "dark" ? "#e5e7eb" : "#292722";
+      const bodyColor = theme === "dark" ? "#d1d5db" : "#292722";
+      const mutedColor = theme === "dark" ? "#9295a5" : "#777267";
+      const headerH = Math.min(44, Math.max(34, box.height * 0.18));
+      const fs = el.fontSize || 13;
+      const lineH = fs * 1.55;
+      const clipId = `code-clip-${parts.length}`;
+      parts.push(`<rect x="${box.minX}" y="${box.minY}" width="${box.width}" height="${box.height}" rx="12" fill="${cardFill}" stroke="${stroke}" stroke-width="${Math.max(1, el.strokeWidth)}"${dashAttr}/>`);
+      parts.push(`<rect x="${box.minX + 1}" y="${box.minY + 1}" width="${Math.max(0, box.width - 2)}" height="${headerH}" rx="10" fill="${headerFill}"/>`);
+      parts.push(`<circle cx="${box.minX + 15}" cy="${box.minY + headerH / 2}" r="3.2" fill="#fb7185"/><circle cx="${box.minX + 27}" cy="${box.minY + headerH / 2}" r="3.2" fill="#fbbf24"/><circle cx="${box.minX + 39}" cy="${box.minY + headerH / 2}" r="3.2" fill="#34d399"/>`);
+      parts.push(`<text x="${box.minX + 54}" y="${box.minY + headerH / 2}" dominant-baseline="middle" fill="${headerColor}" font-family="JetBrains Mono, monospace" font-size="${Math.max(10, fs * 0.82)}" font-weight="600">${escapeXml(el.codeTitle || "Snippet")}</text>`);
+      parts.push(`<text x="${box.maxX - 14}" y="${box.minY + headerH / 2}" text-anchor="end" dominant-baseline="middle" fill="${theme === "dark" ? "#a5b4fc" : "#5b50a1"}" font-family="JetBrains Mono, monospace" font-size="${Math.max(10, fs * 0.82)}">${escapeXml(el.codeLanguage || "text")}</text>`);
+      const bodyTop = box.minY + headerH + 10;
+      const bodyHeight = Math.max(0, box.height - headerH - 18);
+      parts.push(`<defs><clipPath id="${clipId}"><rect x="${box.minX + 8}" y="${bodyTop}" width="${Math.max(0, box.width - 16)}" height="${bodyHeight}"/></clipPath></defs>`);
+      parts.push(`<g clip-path="url(#${clipId})">`);
+      tokenizeCode(el.text || "", el.codeLanguage || "text")
+        .slice(0, Math.ceil(bodyHeight / lineH))
+        .forEach((line, i) => {
+          const lineY = bodyTop + i * lineH + fs;
+          parts.push(`<text x="${box.minX + 30}" y="${lineY}" text-anchor="end" fill="${mutedColor}" font-family="JetBrains Mono, monospace" font-size="${fs}">${i + 1}</text>`);
+          const spans = line
+            .map((token) => `<tspan fill="${getCodeTokenColor(token.kind, theme)}">${escapeXml(token.text)}</tspan>`)
+            .join("");
+          parts.push(`<text x="${box.minX + 40}" y="${lineY}" fill="${bodyColor}" font-family="JetBrains Mono, monospace" font-size="${fs}">${spans}</text>`);
+        });
+      parts.push("</g>");
+    } else if (el.type === "rectangle" || el.type === "rounded-rect" || el.type === "sticky" || el.type === "frame") {
       const rx = el.type === "rounded-rect" ? el.borderRadius || 12 : el.type === "sticky" ? 8 : el.type === "frame" ? 14 : 0;
       const f = el.type === "sticky" && fill === "transparent" ? "#fef08a" : fill === "transparent" ? "none" : fill;
       parts.push(`<rect x="${box.minX}" y="${box.minY}" width="${box.width}" height="${box.height}" rx="${rx}" fill="${f}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${el.type === "frame" ? ` stroke-dasharray="6 5"` : dashAttr}/>`);
@@ -189,7 +220,7 @@ export function exportToSvgString(
       });
     }
 
-    if (el.text && el.type !== "text" && el.type !== "arrow" && el.type !== "line") {
+    if (el.text && el.type !== "text" && el.type !== "arrow" && el.type !== "line" && el.type !== "code") {
       const lines = el.text.split("\n");
       const fs = el.fontSize || 14;
       const tColor = el.type === "sticky" ? "#18181b" : resolveAdaptiveColor(el.textColor || (theme === "dark" ? "#f1f5f9" : "#0f172a"), theme, "text");

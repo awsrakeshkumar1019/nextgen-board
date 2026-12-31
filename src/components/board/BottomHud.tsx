@@ -81,20 +81,43 @@ export function BottomHud() {
   if (zenMode) return null;
 
   const fitToScreen = () => {
+    if (typeof window === "undefined") return;
+    const stage = document.querySelector<HTMLElement>("[data-board-canvas-stage]")?.getBoundingClientRect();
+    const stageWidth = stage?.width ?? window.innerWidth;
+    const stageHeight = stage?.height ?? window.innerHeight;
+    const centerX = stageWidth / 2;
+    const centerY = stageHeight / 2;
     const box = getSelectionBox(elements);
-    if (!box || typeof window === "undefined") {
-      setViewport({ x: 255, y: 120, zoom: 0.9 });
+    if (!box) {
+      setViewport({ x: centerX, y: centerY, zoom: 1 });
       return;
     }
-    const leftReserve = window.innerWidth >= 768 ? 250 : 20;
-    const rightReserve = rightDrawerOpen ? 340 : 20;
-    const availW = Math.max(300, window.innerWidth - leftReserve - rightReserve);
-    const availH = Math.max(260, window.innerHeight - 170);
-    const zoom = Math.max(0.2, Math.min(1.6, Math.min((availW * 0.88) / box.width, (availH * 0.88) / box.height)));
+    const padding = Math.min(64, Math.max(24, Math.min(stageWidth, stageHeight) * 0.06));
+    const zoom = Math.max(
+      0.15,
+      Math.min(1.6, (stageWidth - padding * 2) / box.width, (stageHeight - padding * 2) / box.height)
+    );
     setViewport({
       zoom,
-      x: leftReserve + availW / 2 - box.cx * zoom,
-      y: 118 + availH / 2 - box.cy * zoom,
+      x: centerX - box.cx * zoom,
+      y: centerY - box.cy * zoom,
+    });
+  };
+
+  const zoomAtCanvasCenter = (nextZoom: (currentZoom: number) => number) => {
+    if (typeof window === "undefined") return;
+    const stage = document.querySelector<HTMLElement>("[data-board-canvas-stage]")?.getBoundingClientRect();
+    const centerX = (stage?.width ?? window.innerWidth) / 2;
+    const centerY = (stage?.height ?? window.innerHeight) / 2;
+    setViewport((prev) => {
+      const zoom = Math.max(0.15, Math.min(5, nextZoom(prev.zoom)));
+      const worldX = (centerX - prev.x) / prev.zoom;
+      const worldY = (centerY - prev.y) / prev.zoom;
+      return {
+        x: centerX - worldX * zoom,
+        y: centerY - worldY * zoom,
+        zoom,
+      };
     });
   };
 
@@ -109,21 +132,21 @@ export function BottomHud() {
       <div className="fixed left-3 bottom-3 z-30 flex items-center gap-1.5 font-mono text-[11px]">
         <div className="flex items-center border border-[var(--edge)] bg-[var(--hud-bg)] backdrop-blur-md shadow-[var(--panel-shadow)]">
           <button
-            onClick={() => setViewport((p) => ({ ...p, zoom: p.zoom / 1.15 }))}
+            onClick={() => zoomAtCanvasCenter((zoom) => zoom / 1.15)}
             title="Zoom Out (-)"
             className="w-8 h-8 flex items-center justify-center hover:bg-[var(--soft)] cursor-pointer"
           >
             <Minus className="w-3.5 h-3.5" />
           </button>
           <button
-            onClick={() => setViewport((p) => ({ ...p, zoom: 1 }))}
+            onClick={() => zoomAtCanvasCenter(() => 1)}
             title="Reset Zoom to 100%"
             className="px-2 h-8 min-w-[50px] text-center border-x border-[var(--line)] hover:bg-[var(--soft)] cursor-pointer font-semibold"
           >
             {Math.round(viewport.zoom * 100)}%
           </button>
           <button
-            onClick={() => setViewport((p) => ({ ...p, zoom: p.zoom * 1.15 }))}
+            onClick={() => zoomAtCanvasCenter((zoom) => zoom * 1.15)}
             title="Zoom In (+)"
             className="w-8 h-8 flex items-center justify-center hover:bg-[var(--soft)] cursor-pointer"
           >
