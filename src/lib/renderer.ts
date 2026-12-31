@@ -19,6 +19,7 @@ import {
   isLightColor,
   isTranslucentColor,
   resolveAdaptiveColor,
+  rotatePoint,
 } from "@/lib/geometry";
 import { getBoardIcon, iconToSvgDataUrl } from "@/lib/icons";
 import { getCodeTokenColor, tokenizeCode } from "@/lib/codeHighlight";
@@ -145,6 +146,188 @@ function traceRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w
   const rad = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, rad);
+}
+
+export function getChecklistItemIndexAtPoint(el: BoardElement, point: Point): number | null {
+  if (el.type !== "checklist" || !el.text) return null;
+
+  const box = getElementBox(el);
+  const localPoint = el.rotation
+    ? rotatePoint(point.x, point.y, box.cx, box.cy, -el.rotation)
+    : point;
+  const items = el.text.split("\n");
+  const rowHeight = Math.max(1, (box.height - 52) / items.length);
+  const rowIndex = Math.floor((localPoint.y - (box.minY + 42)) / rowHeight);
+  const checkboxLeft = box.minX + 16;
+  const checkboxSize = Math.min(16, rowHeight * 0.6);
+
+  if (
+    rowIndex < 0 ||
+    rowIndex >= items.length ||
+    localPoint.x < checkboxLeft - 5 ||
+    localPoint.x > checkboxLeft + checkboxSize + 7
+  ) {
+    return null;
+  }
+  return rowIndex;
+}
+
+function drawComponentCard(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  fill: string,
+  stroke: string,
+) {
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 1.5;
+  traceRoundedRect(ctx, x, y, w, h, 12);
+  if (fill !== "transparent") ctx.fill();
+  ctx.stroke();
+}
+
+function drawComponentHeading(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, label: string, ink: string) {
+  ctx.fillStyle = ink;
+  ctx.font = "700 11px JetBrains Mono, monospace";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, x + 16, y + 21);
+  ctx.beginPath();
+  ctx.moveTo(x + 12, y + 36);
+  ctx.lineTo(x + w - 12, y + 36);
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1;
+  const alpha = ctx.globalAlpha;
+  ctx.globalAlpha = alpha * 0.24;
+  ctx.stroke();
+  ctx.globalAlpha = alpha;
+}
+
+function drawChecklist(
+  ctx: CanvasRenderingContext2D,
+  el: BoardElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  fill: string,
+  stroke: string,
+  theme: ThemeMode,
+  isEditing: boolean,
+) {
+  drawComponentCard(ctx, x, y, w, h, fill, stroke);
+  if (isEditing) return;
+
+  const ink = theme === "dark" ? "#fff" : "#000";
+  drawComponentHeading(ctx, x, y, w, el.componentTitle || "Checklist", ink);
+  const items = (el.text || "").split("\n");
+  if (items.length === 0 || !items[0]) return;
+
+  const rowHeight = Math.max(1, (h - 52) / items.length);
+  const boxSize = Math.min(16, rowHeight * 0.6);
+  const fontSize = Math.min(el.fontSize || 14, Math.max(10, rowHeight * 0.62));
+  ctx.font = `${fontSize}px ${getResolvedFontFamily(el.fontFamily || "sans")}`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+
+  items.forEach((item, index) => {
+    const centerY = y + 42 + rowHeight * (index + 0.5);
+    const checkX = x + 16;
+    const checked = el.checklistChecked?.[index] ?? false;
+    ctx.beginPath();
+    ctx.roundRect(checkX, centerY - boxSize / 2, boxSize, boxSize, 3);
+    ctx.fillStyle = checked ? ink : fill;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.5;
+    if (checked || fill !== "transparent") ctx.fill();
+    ctx.stroke();
+
+    if (checked) {
+      ctx.beginPath();
+      ctx.moveTo(checkX + boxSize * 0.22, centerY);
+      ctx.lineTo(checkX + boxSize * 0.43, centerY + boxSize * 0.2);
+      ctx.lineTo(checkX + boxSize * 0.8, centerY - boxSize * 0.22);
+      ctx.strokeStyle = theme === "dark" ? "#000" : "#fff";
+      ctx.lineWidth = 1.7;
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = ink;
+    ctx.fillText(item, checkX + boxSize + 10, centerY, Math.max(12, w - boxSize - 48));
+    if (checked) {
+      const textWidth = Math.min(ctx.measureText(item).width, Math.max(12, w - boxSize - 48));
+      ctx.beginPath();
+      ctx.moveTo(checkX + boxSize + 10, centerY);
+      ctx.lineTo(checkX + boxSize + 10 + textWidth, centerY);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1;
+      const alpha = ctx.globalAlpha;
+      ctx.globalAlpha = alpha * 0.48;
+      ctx.stroke();
+      ctx.globalAlpha = alpha;
+    }
+  });
+}
+
+function drawTimeline(
+  ctx: CanvasRenderingContext2D,
+  el: BoardElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  fill: string,
+  stroke: string,
+  theme: ThemeMode,
+  isEditing: boolean,
+) {
+  drawComponentCard(ctx, x, y, w, h, fill, stroke);
+  if (isEditing) return;
+
+  const ink = theme === "dark" ? "#fff" : "#000";
+  drawComponentHeading(ctx, x, y, w, el.componentTitle || "Timeline", ink);
+  const events = (el.text || "").split("\n").filter(Boolean);
+  if (events.length === 0) return;
+
+  const left = x + 26;
+  const right = x + w - 26;
+  const lineY = y + h * 0.55;
+  ctx.beginPath();
+  ctx.moveTo(left, lineY);
+  ctx.lineTo(right, lineY);
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  const slotWidth = (right - left) / Math.max(1, events.length - 1);
+  const fontSize = Math.min(el.fontSize || 13, Math.max(9, slotWidth * 0.19));
+  ctx.font = `${fontSize}px ${getResolvedFontFamily(el.fontFamily || "mono")}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  events.forEach((event, index) => {
+    const [date, ...titleParts] = event.split("|");
+    const title = titleParts.join("|").trim() || date.trim();
+    const dateLabel = titleParts.length ? date.trim() : `Step ${index + 1}`;
+    const dotX = events.length === 1 ? (left + right) / 2 : left + slotWidth * index;
+    const radius = Math.max(4, Math.min(7, h * 0.035));
+
+    ctx.beginPath();
+    ctx.arc(dotX, lineY, radius, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    if (fill !== "transparent") ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    ctx.fillStyle = ink;
+    ctx.fillText(dateLabel, dotX, lineY - 25, Math.max(24, slotWidth - 8));
+    ctx.fillStyle = ink;
+    ctx.fillText(title, dotX, lineY + 26, Math.max(24, slotWidth - 8));
+  });
 }
 
 function traceCloud(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
@@ -295,6 +478,18 @@ export function drawElement(
       ctx.fillText(label, x + 17, y - 13);
     }
     ctx.restore();
+    ctx.restore();
+    return;
+  }
+
+  if (el.type === "checklist") {
+    drawChecklist(ctx, el, x, y, w, h, fill, stroke, theme, isEditing);
+    ctx.restore();
+    return;
+  }
+
+  if (el.type === "timeline") {
+    drawTimeline(ctx, el, x, y, w, h, fill, stroke, theme, isEditing);
     ctx.restore();
     return;
   }

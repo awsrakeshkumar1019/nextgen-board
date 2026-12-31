@@ -15,6 +15,8 @@ export type ToolType =
   | "frame"
   | "code"
   | "sticky"
+  | "checklist"
+  | "timeline"
   | "arrow"
   | "line"
   | "freedraw"
@@ -37,7 +39,9 @@ export type ShapeElementType =
   | "callout"
   | "frame"
   | "code"
-  | "sticky";
+  | "sticky"
+  | "checklist"
+  | "timeline";
 
 export type ElementType =
   | ShapeElementType
@@ -121,6 +125,10 @@ export interface BoardElement {
   // Code snippet card
   codeTitle?: string;
   codeLanguage?: string;
+
+  // Interactive checklist
+  checklistChecked?: boolean[];
+  componentTitle?: string;
 }
 
 export interface BoardBookmark {
@@ -217,6 +225,8 @@ export const SHAPE_TOOLS: ToolType[] = [
   "frame",
   "code",
   "sticky",
+  "checklist",
+  "timeline",
 ];
 
 export const STROKE_PALETTE = [

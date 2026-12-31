@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowRight,
   Circle,
+  CheckSquare,
   Code2,
   Cloud,
   Database,
@@ -15,6 +17,7 @@ import {
   Highlighter,
   ImagePlus,
   MessageSquare,
+  Milestone,
   Minus,
   MousePointer2,
   PenTool,
@@ -43,6 +46,8 @@ const EXTRA_SHAPES: { tool: ToolType; label: string; key?: string; icon: React.C
   { tool: "cloud", label: "Cloud", icon: Cloud },
   { tool: "callout", label: "Callout", icon: MessageSquare },
   { tool: "frame", label: "Frame", key: "F", icon: Frame },
+  { tool: "checklist", label: "Checklist", icon: CheckSquare },
+  { tool: "timeline", label: "Timeline", icon: Milestone },
 ];
 
 export function Toolbar({ onUploadImage }: { onUploadImage: () => void }) {
@@ -51,8 +56,41 @@ export function Toolbar({ onUploadImage }: { onUploadImage: () => void }) {
   const showIconDrawer = useBoardStore((s) => s.showIconDrawer);
   const setShowIconDrawer = useBoardStore((s) => s.setShowIconDrawer);
   const [shapeMenuOpen, setShapeMenuOpen] = useState(false);
+  const moreShapesButtonRef = useRef<HTMLButtonElement>(null);
+  const shapesMenuRef = useRef<HTMLDivElement>(null);
+  const [shapesMenuPosition, setShapesMenuPosition] = useState<{ left: number; top: number } | null>(null);
 
   const isShapeActive = EXTRA_SHAPES.some((s) => s.tool === activeTool);
+
+  useEffect(() => {
+    if (!shapeMenuOpen) return;
+
+    const updateMenuPosition = () => {
+      const rect = moreShapesButtonRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const maxLeft = Math.max(8, window.innerWidth - 272);
+      setShapesMenuPosition({
+        left: Math.max(8, Math.min(rect.left + rect.width / 2 - 132, maxLeft)),
+        top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 280)),
+      });
+    };
+
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (shapesMenuRef.current?.contains(target) || moreShapesButtonRef.current?.contains(target)) return;
+      setShapeMenuOpen(false);
+    };
+
+    updateMenuPosition();
+    window.addEventListener("resize", updateMenuPosition);
+    window.addEventListener("scroll", updateMenuPosition, true);
+    window.addEventListener("pointerdown", closeOnOutsideClick);
+    return () => {
+      window.removeEventListener("resize", updateMenuPosition);
+      window.removeEventListener("scroll", updateMenuPosition, true);
+      window.removeEventListener("pointerdown", closeOnOutsideClick);
+    };
+  }, [shapeMenuOpen]);
 
   const primaryTools: { tool: ToolType; label: string; shortcut?: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { tool: "select", label: "Select", shortcut: "V", icon: MousePointer2 },
@@ -107,9 +145,12 @@ export function Toolbar({ onUploadImage }: { onUploadImage: () => void }) {
       {/* More shapes flyout trigger */}
       <div className="relative shrink-0">
         <button
+          ref={moreShapesButtonRef}
           type="button"
           onClick={() => setShapeMenuOpen((v) => !v)}
           title="More Shapes (Database, Cloud, Frame, Star…)"
+          aria-expanded={shapeMenuOpen}
+          aria-haspopup="menu"
           className={`w-9 h-9 flex items-center justify-center transition-colors cursor-pointer ${
             shapeMenuOpen || (isShapeActive && !["rectangle", "diamond", "ellipse"].includes(activeTool))
               ? "bg-[var(--accent)] text-white"
@@ -118,9 +159,16 @@ export function Toolbar({ onUploadImage }: { onUploadImage: () => void }) {
         >
           <Shapes className="w-[17px] h-[17px]" />
         </button>
+      </div>
 
-        {shapeMenuOpen && (
-          <div className="absolute top-[44px] left-1/2 -translate-x-1/2 w-[264px] p-2 border border-[var(--edge)] bg-[var(--surface-elevated)] shadow-xl z-50">
+      {shapeMenuOpen && shapesMenuPosition && typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={shapesMenuRef}
+            role="menu"
+            className="fixed w-[264px] max-h-[calc(100vh-16px)] overflow-y-auto p-2 border border-[var(--edge)] bg-[var(--surface-elevated)] shadow-xl z-[60]"
+            style={{ left: shapesMenuPosition.left, top: shapesMenuPosition.top }}
+          >
             <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--muted)] px-1 pb-1.5">
               All Shapes
             </p>
@@ -131,6 +179,8 @@ export function Toolbar({ onUploadImage }: { onUploadImage: () => void }) {
                 return (
                   <button
                     key={s.tool}
+                    type="button"
+                    role="menuitem"
                     onClick={() => {
                       setActiveTool(s.tool);
                       setShapeMenuOpen(false);
@@ -147,9 +197,9 @@ export function Toolbar({ onUploadImage }: { onUploadImage: () => void }) {
                 );
               })}
             </div>
-          </div>
+          </div>,
+          document.body,
         )}
-      </div>
 
       {/* Upload Image / SVG */}
       <button

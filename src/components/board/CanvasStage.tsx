@@ -30,6 +30,7 @@ import {
   drawGrid,
   drawLaserTrail,
   drawSelectionOverlay,
+  getChecklistItemIndexAtPoint,
 } from "@/lib/renderer";
 import {
   ArrowDownToLine,
@@ -158,6 +159,7 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const codeTitleInputRef = useRef<HTMLInputElement | null>(null);
+  const componentTitleInputRef = useRef<HTMLInputElement | null>(null);
 
   const dragRef = useRef<DragMode>({ kind: "none" });
   const erasingSetRef = useRef<Set<string>>(new Set());
@@ -171,6 +173,7 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [cursorStyle, setCursorStyle] = useState<string>("default");
   const [editingCodeTitleId, setEditingCodeTitleId] = useState<string | null>(null);
+  const [editingComponentTitleId, setEditingComponentTitleId] = useState<string | null>(null);
   const [renderTick, setRenderTick] = useState(0);
   const [marquee, setMarquee] = useState<BoundingBox | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -331,6 +334,15 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
       });
     }
   }, [editingCodeTitleId]);
+
+  useEffect(() => {
+    if (editingComponentTitleId) {
+      requestAnimationFrame(() => {
+        componentTitleInputRef.current?.focus();
+        componentTitleInputRef.current?.select();
+      });
+    }
+  }, [editingComponentTitleId]);
 
   // Paste image / SVG from clipboard
   useEffect(() => {
@@ -615,12 +627,18 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
       const isSticky = tool === "sticky";
       const isFrame = tool === "frame";
       const isCode = tool === "code";
+      const isChecklist = tool === "checklist";
+      const isTimeline = tool === "timeline";
       const bg = isSticky
         ? STICKY_COLORS.includes(toolStyle.backgroundColor)
           ? toolStyle.backgroundColor
           : "#fef08a"
         : isFrame
           ? "rgba(99, 102, 241, 0.04)"
+          : isChecklist
+            ? "transparent"
+            : isTimeline
+            ? "transparent"
           : toolStyle.backgroundColor;
       addElement(
         {
@@ -631,21 +649,37 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
           width: isSticky ? 180 : 1,
           height: isSticky ? 130 : 1,
           rotation: 0,
-          strokeColor: isSticky ? "#ca8a04" : isFrame ? "#6366f1" : toolStyle.strokeColor,
+          strokeColor: isSticky
+            ? "#ca8a04"
+            : isFrame
+              ? "#6366f1"
+              : isChecklist
+                ? "#d97706"
+                : isTimeline
+                  ? "#2563eb"
+                  : toolStyle.strokeColor,
           backgroundColor: bg,
-          fillStyle: toolStyle.fillStyle,
-          strokeWidth: isFrame ? 1.5 : toolStyle.strokeWidth,
-          strokeStyle: isFrame ? "dashed" : toolStyle.strokeStyle,
-          roughness: isSticky || isFrame ? 0 : toolStyle.roughness,
+          fillStyle: isChecklist || isTimeline ? "solid" : toolStyle.fillStyle,
+          strokeWidth: isFrame || isChecklist || isTimeline ? 1.5 : toolStyle.strokeWidth,
+          strokeStyle: isFrame ? "dashed" : isChecklist || isTimeline ? "solid" : toolStyle.strokeStyle,
+          roughness: isSticky || isFrame || isChecklist || isTimeline ? 0 : toolStyle.roughness,
           opacity: toolStyle.opacity,
           borderRadius: toolStyle.borderRadius,
           seed: Math.floor(Math.random() * 10000),
-          text: isFrame ? "Section Frame" : "",
+          text: isFrame
+            ? "Section Frame"
+            : isChecklist
+              ? "Define goals\nPrepare examples\nReview takeaways"
+              : isTimeline
+                ? "Q1 | Plan\nQ2 | Build\nQ3 | Test\nQ4 | Launch"
+                : "",
+          componentTitle: isChecklist ? "Checklist" : isTimeline ? "Timeline" : undefined,
+          checklistChecked: isChecklist ? [false, false, false] : undefined,
           codeTitle: isCode ? "New snippet" : undefined,
           codeLanguage: isCode ? "TypeScript" : undefined,
           textColor: isSticky ? "#18181b" : undefined,
-          fontSize: isSticky ? 18 : isFrame ? 12 : isCode ? 13 : toolStyle.fontSize,
-          fontFamily: isSticky ? "hand" : isFrame || isCode ? "mono" : toolStyle.fontFamily,
+          fontSize: isSticky ? 18 : isFrame ? 12 : isCode ? 13 : isChecklist || isTimeline ? 13 : toolStyle.fontSize,
+          fontFamily: isSticky ? "hand" : isFrame || isCode || isChecklist || isTimeline ? "mono" : toolStyle.fontFamily,
           fontWeight: toolStyle.fontWeight,
           textAlign: isCode ? "left" : toolStyle.textAlign,
         },
@@ -653,6 +687,23 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
       );
       dragRef.current = { kind: "create", id, startWorld: { x: sx, y: sy }, type: tool };
       return;
+    }
+
+    if (tool === "select") {
+      const topHit = [...elements].reverse().find((el) => hitTestElement(el, wp, 8 / viewport.zoom));
+      if (topHit?.type === "checklist" && !topHit.locked) {
+        const checklist = topHit;
+        const itemIndex = getChecklistItemIndexAtPoint(checklist, wp);
+        if (itemIndex !== null) {
+          const itemCount = (checklist.text || "").split("\n").length;
+          const checked = Array.from({ length: itemCount }, (_, index) => checklist.checklistChecked?.[index] ?? false);
+          checked[itemIndex] = !checked[itemIndex];
+          commitHistory();
+          updateElement(checklist.id, { checklistChecked: checked });
+          setSelectedIds([checklist.id]);
+          return;
+        }
+      }
     }
 
     // SELECT TOOL
@@ -951,9 +1002,9 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
         if (SHAPE_TOOLS.includes(drag.type) && created.width < 12 && created.height < 12) {
           // Click-to-place sensible default size!
           const defW =
-            drag.type === "code" ? 500 : drag.type === "sticky" ? 180 : drag.type === "frame" ? 420 : drag.type === "diamond" ? 150 : 160;
+            drag.type === "code" ? 500 : drag.type === "sticky" ? 180 : drag.type === "frame" ? 420 : drag.type === "checklist" ? 280 : drag.type === "timeline" ? 460 : drag.type === "diamond" ? 150 : 160;
           const defH =
-            drag.type === "code" ? 280 : drag.type === "sticky" ? 130 : drag.type === "frame" ? 280 : drag.type === "diamond" ? 110 : 88;
+            drag.type === "code" ? 280 : drag.type === "sticky" ? 130 : drag.type === "frame" ? 280 : drag.type === "checklist" ? 190 : drag.type === "timeline" ? 200 : drag.type === "diamond" ? 110 : 88;
           updateElement(created.id, {
             x: created.x - defW / 2,
             y: created.y - defH / 2,
@@ -999,11 +1050,22 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
         const headerHeight = Math.min(44, Math.max(34, hit.height * 0.18));
         if (wp.y <= hit.y + headerHeight) {
           setEditingId(null);
+          setEditingComponentTitleId(null);
           setEditingCodeTitleId(hit.id);
           return;
         }
       }
+      if (hit.type === "checklist" || hit.type === "timeline") {
+        const box = getElementBox(hit);
+        if (wp.y <= box.minY + 36) {
+          setEditingId(null);
+          setEditingCodeTitleId(null);
+          setEditingComponentTitleId(hit.id);
+          return;
+        }
+      }
       setEditingCodeTitleId(null);
+      setEditingComponentTitleId(null);
       setEditingId(hit.id);
       return;
     }
@@ -1095,11 +1157,19 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
   const editingCodeTitleEl = editingCodeTitleId
     ? elements.find((el) => el.id === editingCodeTitleId && el.type === "code")
     : null;
+  const editingComponentTitleEl = editingComponentTitleId
+    ? elements.find(
+        (el) =>
+          el.id === editingComponentTitleId &&
+          (el.type === "checklist" || el.type === "timeline"),
+      )
+    : null;
   const selectedCodeEl = selectedIds.length === 1
     ? elements.find((el) => el.id === selectedIds[0] && el.type === "code")
     : null;
   let editorStyle: React.CSSProperties | null = null;
   let codeTitleEditorStyle: React.CSSProperties | null = null;
+  let componentTitleEditorStyle: React.CSSProperties | null = null;
   let codeLanguageEditorStyle: React.CSSProperties | null = null;
   if (selectedCodeEl) {
     const headerHeight = Math.min(44, Math.max(34, selectedCodeEl.height * 0.18));
@@ -1128,6 +1198,19 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
       width: Math.max(24, editingCodeTitleEl.width - 160) * viewport.zoom,
       height: editorHeight,
       fontSize: `${Math.max(10, (editingCodeTitleEl.fontSize || 13) * 0.82 * viewport.zoom)}px`,
+      lineHeight: `${editorHeight}px`,
+    };
+  }
+  if (editingComponentTitleEl) {
+    const box = getElementBox(editingComponentTitleEl);
+    const anchor = worldToScreen(box.minX + 12, box.minY + 21, viewport);
+    const editorHeight = Math.max(18, 18 * viewport.zoom);
+    componentTitleEditorStyle = {
+      left: anchor.x,
+      top: anchor.y - editorHeight / 2,
+      width: Math.max(50, Math.min(box.width - 24, 240) * viewport.zoom),
+      height: editorHeight,
+      fontSize: `${Math.max(10, 11 * viewport.zoom)}px`,
       lineHeight: `${editorHeight}px`,
     };
   }
@@ -1290,6 +1373,24 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
           }}
           style={codeTitleEditorStyle}
           className="absolute z-40 border border-[var(--accent)] bg-[var(--surface)] px-1 font-mono font-semibold text-[var(--ink)] outline-none"
+        />
+      )}
+      {editingComponentTitleEl && componentTitleEditorStyle && (
+        <input
+          ref={componentTitleInputRef}
+          value={editingComponentTitleEl.componentTitle ?? (editingComponentTitleEl.type === "checklist" ? "Checklist" : "Timeline")}
+          placeholder={editingComponentTitleEl.type === "checklist" ? "Checklist" : "Timeline"}
+          onFocus={commitHistory}
+          onChange={(e) => updateElement(editingComponentTitleEl.id, { componentTitle: e.target.value })}
+          onBlur={() => setEditingComponentTitleId(null)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === "Escape") {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
+          }}
+          style={componentTitleEditorStyle}
+          className="absolute z-40 border border-[var(--accent)] bg-[var(--surface)] px-1 font-mono font-bold text-[var(--ink)] outline-none"
         />
       )}
       {editingEl && editorStyle && (

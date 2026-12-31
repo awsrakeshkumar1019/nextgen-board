@@ -156,6 +156,53 @@ export function exportToSvgString(
           parts.push(`<text x="${box.minX + 40}" y="${lineY}" fill="${bodyColor}" font-family="JetBrains Mono, monospace" font-size="${fs}">${spans}</text>`);
         });
       parts.push("</g>");
+    } else if (el.type === "checklist") {
+      const cardFill = fill === "transparent" ? "none" : fill;
+      const items = (el.text || "").split("\n");
+      const rowHeight = Math.max(1, (box.height - 52) / items.length);
+      const boxSize = Math.min(16, rowHeight * 0.6);
+      const ink = theme === "dark" ? "#fff" : "#000";
+      const checkColor = theme === "dark" ? "#000" : "#fff";
+      const fontSize = Math.min(el.fontSize || 14, Math.max(10, rowHeight * 0.62));
+      parts.push(`<rect x="${box.minX}" y="${box.minY}" width="${box.width}" height="${box.height}" rx="12" fill="${cardFill}" stroke="${stroke}" stroke-width="1.5"/>`);
+      parts.push(`<text x="${box.minX + 16}" y="${box.minY + 21}" dominant-baseline="middle" fill="${ink}" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">${escapeXml(el.componentTitle || "Checklist")}</text>`);
+      parts.push(`<path d="M ${box.minX + 12} ${box.minY + 36} H ${box.maxX - 12}" stroke="${ink}" stroke-opacity="0.24"/>`);
+      items.forEach((item, index) => {
+        const centerY = box.minY + 42 + rowHeight * (index + 0.5);
+        const checkX = box.minX + 16;
+        const checked = el.checklistChecked?.[index] ?? false;
+        parts.push(`<rect x="${checkX}" y="${centerY - boxSize / 2}" width="${boxSize}" height="${boxSize}" rx="3" fill="${checked ? ink : cardFill}" stroke="${ink}" stroke-width="1.5"/>`);
+        if (checked) {
+          parts.push(`<path d="M ${checkX + boxSize * 0.22} ${centerY} L ${checkX + boxSize * 0.43} ${centerY + boxSize * 0.2} L ${checkX + boxSize * 0.8} ${centerY - boxSize * 0.22}" fill="none" stroke="${checkColor}" stroke-width="1.7"/>`);
+        }
+        parts.push(`<text x="${checkX + boxSize + 10}" y="${centerY}" dominant-baseline="middle" fill="${ink}" font-family="Space Grotesk, sans-serif" font-size="${fontSize}">${escapeXml(item)}</text>`);
+        if (checked) {
+          const textWidth = Math.min(item.length * fontSize * 0.55, Math.max(12, box.width - boxSize - 48));
+          parts.push(`<path d="M ${checkX + boxSize + 10} ${centerY} h ${textWidth}" stroke="${ink}" stroke-opacity="0.48"/>`);
+        }
+      });
+    } else if (el.type === "timeline") {
+      const cardFill = fill === "transparent" ? "none" : fill;
+      const events = (el.text || "").split("\n").filter(Boolean);
+      const left = box.minX + 26;
+      const right = box.maxX - 26;
+      const lineY = box.minY + box.height * 0.55;
+      const slotWidth = (right - left) / Math.max(1, events.length - 1);
+      const fontSize = Math.min(el.fontSize || 13, Math.max(9, slotWidth * 0.19));
+      const ink = theme === "dark" ? "#fff" : "#000";
+      parts.push(`<rect x="${box.minX}" y="${box.minY}" width="${box.width}" height="${box.height}" rx="12" fill="${cardFill}" stroke="${stroke}" stroke-width="1.5"/>`);
+      parts.push(`<text x="${box.minX + 16}" y="${box.minY + 21}" dominant-baseline="middle" fill="${ink}" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">${escapeXml(el.componentTitle || "Timeline")}</text>`);
+      parts.push(`<path d="M ${left} ${lineY} H ${right}" stroke="${ink}" stroke-width="2.5"/>`);
+      events.forEach((event, index) => {
+        const [date, ...titleParts] = event.split("|");
+        const title = titleParts.join("|").trim() || date.trim();
+        const dateLabel = titleParts.length ? date.trim() : `Step ${index + 1}`;
+        const dotX = events.length === 1 ? (left + right) / 2 : left + slotWidth * index;
+        const radius = Math.max(4, Math.min(7, box.height * 0.035));
+        parts.push(`<circle cx="${dotX}" cy="${lineY}" r="${radius}" fill="${cardFill}" stroke="${ink}" stroke-width="2.5"/>`);
+        parts.push(`<text x="${dotX}" y="${lineY - 25}" text-anchor="middle" dominant-baseline="middle" fill="${ink}" font-family="JetBrains Mono, monospace" font-size="${fontSize}">${escapeXml(dateLabel)}</text>`);
+        parts.push(`<text x="${dotX}" y="${lineY + 26}" text-anchor="middle" dominant-baseline="middle" fill="${ink}" font-family="Space Grotesk, sans-serif" font-size="${fontSize}">${escapeXml(title)}</text>`);
+      });
     } else if (el.type === "rectangle" || el.type === "rounded-rect" || el.type === "sticky" || el.type === "frame") {
       const rx = el.type === "rounded-rect" ? el.borderRadius || 12 : el.type === "sticky" ? 8 : el.type === "frame" ? 14 : 0;
       const f = el.type === "sticky" && fill === "transparent" ? "#fef08a" : fill === "transparent" ? "none" : fill;
@@ -220,7 +267,7 @@ export function exportToSvgString(
       });
     }
 
-    if (el.text && el.type !== "text" && el.type !== "arrow" && el.type !== "line" && el.type !== "code") {
+    if (el.text && el.type !== "text" && el.type !== "arrow" && el.type !== "line" && el.type !== "code" && el.type !== "checklist" && el.type !== "timeline") {
       const lines = el.text.split("\n");
       const fs = el.fontSize || 14;
       const tColor = el.type === "sticky" ? "#18181b" : resolveAdaptiveColor(el.textColor || (theme === "dark" ? "#f1f5f9" : "#0f172a"), theme, "text");
