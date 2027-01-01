@@ -6,7 +6,7 @@ import { useBoardStore } from "@/store/useBoardStore";
 import { getElementBox, getSelectionBox } from "@/lib/geometry";
 import type { GridStyle } from "@/types/board";
 
-const GRID_CYCLE: GridStyle[] = ["dots", "grid", "lines", "none"];
+const GRID_CYCLE: GridStyle[] = ["dots", "grid", "lines", "nested", "none"];
 
 export function BottomHud() {
   const boards = useBoardStore((s) => s.boards);
@@ -164,11 +164,11 @@ export function BottomHud() {
 
         <button
           onClick={nextGrid}
-          title={`Grid style: ${gridStyle} (click to cycle)`}
+          title={`Grid style: ${gridStyle === "nested" ? "Grid in Grid" : gridStyle} (click to cycle)`}
           className="h-8 px-2 border border-[var(--edge)] bg-[var(--hud-bg)] backdrop-blur-md hidden sm:flex items-center gap-1 hover:border-[var(--ink)] cursor-pointer capitalize"
         >
           <Grid3X3 className="w-3.5 h-3.5" />
-          <span className="text-[10px]">{gridStyle}</span>
+          <span className="text-[10px]">{gridStyle === "nested" ? "grid in grid" : gridStyle}</span>
         </button>
 
         <button

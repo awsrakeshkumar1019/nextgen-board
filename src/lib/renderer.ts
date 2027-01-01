@@ -999,6 +999,35 @@ export function drawGrid(
       ctx.lineTo(width, y);
     }
     ctx.stroke();
+  } else if (gridStyle === "nested") {
+    const majorStep = scaled * 4;
+    const majorOffsetX = ((viewport.x % majorStep) + majorStep) % majorStep;
+    const majorOffsetY = ((viewport.y % majorStep) + majorStep) % majorStep;
+    ctx.strokeStyle = theme === "dark" ? "rgba(148, 163, 184, 0.07)" : "rgba(15, 23, 42, 0.07)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = offsetX; x < width; x += scaled) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+    }
+    for (let y = offsetY; y < height; y += scaled) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = theme === "dark" ? "rgba(148, 163, 184, 0.18)" : "rgba(15, 23, 42, 0.15)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let x = majorOffsetX; x < width; x += majorStep) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+    }
+    for (let y = majorOffsetY; y < height; y += majorStep) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+    }
+    ctx.stroke();
   }
   ctx.restore();
 }

@@ -635,11 +635,9 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
           : "#fef08a"
         : isFrame
           ? "rgba(99, 102, 241, 0.04)"
-          : isChecklist
+          : isChecklist || isTimeline
             ? "transparent"
-            : isTimeline
-            ? "transparent"
-          : toolStyle.backgroundColor;
+            : toolStyle.backgroundColor;
       addElement(
         {
           id,
@@ -673,7 +671,11 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
               : isTimeline
                 ? "Q1 | Plan\nQ2 | Build\nQ3 | Test\nQ4 | Launch"
                 : "",
-          componentTitle: isChecklist ? "Checklist" : isTimeline ? "Timeline" : undefined,
+          componentTitle: isChecklist
+            ? "Checklist"
+            : isTimeline
+              ? "Timeline"
+              : undefined,
           checklistChecked: isChecklist ? [false, false, false] : undefined,
           codeTitle: isCode ? "New snippet" : undefined,
           codeLanguage: isCode ? "TypeScript" : undefined,
@@ -1378,8 +1380,16 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
       {editingComponentTitleEl && componentTitleEditorStyle && (
         <input
           ref={componentTitleInputRef}
-          value={editingComponentTitleEl.componentTitle ?? (editingComponentTitleEl.type === "checklist" ? "Checklist" : "Timeline")}
-          placeholder={editingComponentTitleEl.type === "checklist" ? "Checklist" : "Timeline"}
+          value={editingComponentTitleEl.componentTitle ?? (
+            editingComponentTitleEl.type === "checklist"
+              ? "Checklist"
+              : "Timeline"
+          )}
+          placeholder={
+            editingComponentTitleEl.type === "checklist"
+              ? "Checklist"
+              : "Timeline"
+          }
           onFocus={commitHistory}
           onChange={(e) => updateElement(editingComponentTitleEl.id, { componentTitle: e.target.value })}
           onBlur={() => setEditingComponentTitleId(null)}

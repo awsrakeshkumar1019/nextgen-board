@@ -60,7 +60,7 @@ export type FontWeight = "normal" | "semibold" | "bold";
 export type TextAlign = "left" | "center" | "right";
 export type Arrowhead = "none" | "arrow" | "triangle" | "dot" | "bar" | "diamond";
 export type ArrowRoute = "straight" | "curved" | "elbow";
-export type GridStyle = "dots" | "grid" | "lines" | "none";
+export type GridStyle = "dots" | "grid" | "lines" | "nested" | "none";
 export type ThemeMode = "dark" | "light";
 
 export interface Point {
