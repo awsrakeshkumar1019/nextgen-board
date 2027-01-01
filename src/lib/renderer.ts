@@ -25,6 +25,61 @@ import { getBoardIcon, iconToSvgDataUrl } from "@/lib/icons";
 import { getCodeTokenColor, tokenizeCode } from "@/lib/codeHighlight";
 
 const imageCache = new Map<string, HTMLImageElement>();
+const fillPatternCache = new WeakMap<CanvasRenderingContext2D, Map<string, CanvasPattern>>();
+
+function getFillPaint(
+  ctx: CanvasRenderingContext2D,
+  color: string,
+  fillStyle: string | undefined
+): string | CanvasPattern {
+  if (fillStyle !== "hachure" && fillStyle !== "cross-hatch") return color;
+
+  let contextCache = fillPatternCache.get(ctx);
+  if (!contextCache) {
+    contextCache = new Map();
+    fillPatternCache.set(ctx, contextCache);
+  }
+
+  const cacheKey = `${fillStyle}:${color}`;
+  const cached = contextCache.get(cacheKey);
+  if (cached) return cached;
+
+  const tileSize = 16;
+  const tile = document.createElement("canvas");
+  tile.width = tileSize;
+  tile.height = tileSize;
+  const tileCtx = tile.getContext("2d");
+  if (!tileCtx) throw new Error("Could not create a canvas context for the fill pattern.");
+
+  tileCtx.strokeStyle = color;
+  tileCtx.lineWidth = 1;
+  tileCtx.beginPath();
+  for (let offset = 0; offset <= tileSize * 2; offset += 8) {
+    const startX = Math.max(0, offset - tileSize);
+    const startY = Math.min(offset, tileSize);
+    const endX = Math.min(offset, tileSize);
+    const endY = Math.max(0, offset - tileSize);
+    tileCtx.moveTo(startX, startY);
+    tileCtx.lineTo(endX, endY);
+  }
+
+  if (fillStyle === "cross-hatch") {
+    for (let offset = -tileSize; offset <= tileSize; offset += 8) {
+      const startX = Math.max(0, -offset);
+      const startY = startX + offset;
+      const endX = Math.min(tileSize, tileSize - offset);
+      const endY = endX + offset;
+      tileCtx.moveTo(startX, startY);
+      tileCtx.lineTo(endX, endY);
+    }
+  }
+  tileCtx.stroke();
+
+  const pattern = ctx.createPattern(tile, "repeat");
+  if (!pattern) throw new Error("Could not create the fill pattern.");
+  contextCache.set(cacheKey, pattern);
+  return pattern;
+}
 
 export function getCachedImage(src: string, onLoad?: () => void): HTMLImageElement | null {
   if (typeof window === "undefined") return null;
@@ -146,6 +201,22 @@ function traceRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w
   const rad = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, rad);
+}
+
+function roundedRectPath(x: number, y: number, w: number, h: number, r: number): string {
+  const radius = Math.min(r, w / 2, h / 2);
+  return [
+    `M ${x + radius} ${y}`,
+    `L ${x + w - radius} ${y}`,
+    `Q ${x + w} ${y} ${x + w} ${y + radius}`,
+    `L ${x + w} ${y + h - radius}`,
+    `Q ${x + w} ${y + h} ${x + w - radius} ${y + h}`,
+    `L ${x + radius} ${y + h}`,
+    `Q ${x} ${y + h} ${x} ${y + h - radius}`,
+    `L ${x} ${y + radius}`,
+    `Q ${x} ${y} ${x + radius} ${y}`,
+    "Z",
+  ].join(" ");
 }
 
 export function getChecklistItemIndexAtPoint(el: BoardElement, point: Point): number | null {
@@ -717,7 +788,6 @@ export function drawElement(
   }
 
   if (el.type === "code") {
-    const cardFill = fill === "transparent" ? (theme === "dark" ? "#11131c" : "#fffdf8") : fill;
     const headerFill = theme === "dark" ? "#1b1d29" : "#f0ede4";
     const headerText = theme === "dark" ? "#e5e7eb" : "#292722";
     const mutedText = theme === "dark" ? "#9295a5" : "#777267";
@@ -726,17 +796,21 @@ export function drawElement(
 
     ctx.save();
     traceRoundedRect(ctx, x, y, w, h, 12);
-    ctx.fillStyle = cardFill;
-    ctx.fill();
+    if (fill !== "transparent") {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
     ctx.strokeStyle = stroke;
     ctx.lineWidth = Math.max(1, el.strokeWidth);
     ctx.stroke();
-    ctx.save();
-    traceRoundedRect(ctx, x, y, w, h, 12);
-    ctx.clip();
-    ctx.fillStyle = headerFill;
-    ctx.fillRect(x, y, w, headerH);
-    ctx.restore();
+    if (fill !== "transparent") {
+      ctx.save();
+      traceRoundedRect(ctx, x, y, w, h, 12);
+      ctx.clip();
+      ctx.fillStyle = headerFill;
+      ctx.fillRect(x, y, w, headerH);
+      ctx.restore();
+    }
 
     for (const [i, color] of ["#fb7185", "#fbbf24", "#34d399"].entries()) {
       ctx.beginPath();
@@ -828,7 +902,11 @@ export function drawElement(
     };
 
     if (el.type === "rectangle" || el.type === "rounded-rect") {
-      rc.rectangle(x, y, w, h, roughOpts);
+      const radius = el.type === "rounded-rect"
+        ? el.borderRadius || 12
+        : el.roundedCorners ? el.borderRadius : 0;
+      if (radius > 0) rc.path(roundedRectPath(x, y, w, h, radius), roughOpts);
+      else rc.rectangle(x, y, w, h, roughOpts);
     } else if (el.type === "ellipse") {
       rc.ellipse(cx, cy, w, h, roughOpts);
     } else if (el.type === "cylinder") {
@@ -839,7 +917,7 @@ export function drawElement(
       rc.line(x + w, y + capRy, x + w, y + h - capRy, roughOpts);
       rc.arc(cx, y + h - capRy, w, capRy * 2, 0, Math.PI, false, { ...roughOpts, fill: undefined });
     } else if (el.type === "cloud" || el.type === "callout") {
-      ctx.fillStyle = fill;
+      ctx.fillStyle = getFillPaint(ctx, fill, el.fillStyle);
       ctx.strokeStyle = stroke;
       ctx.lineWidth = el.strokeWidth;
       ctx.setLineDash(dash);
@@ -853,15 +931,19 @@ export function drawElement(
     }
   } else {
     // Crisp modern vector shapes (Eraser.io style)
-    ctx.fillStyle = fill;
+    ctx.fillStyle = getFillPaint(ctx, fill, el.fillStyle);
     ctx.strokeStyle = stroke;
     ctx.lineWidth = el.strokeWidth;
     ctx.setLineDash(dash);
     ctx.lineJoin = "round";
 
     if (el.type === "rectangle") {
-      ctx.beginPath();
-      ctx.rect(x, y, w, h);
+      if (el.roundedCorners && el.borderRadius > 0) {
+        traceRoundedRect(ctx, x, y, w, h, el.borderRadius);
+      } else {
+        ctx.beginPath();
+        ctx.rect(x, y, w, h);
+      }
       if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
       ctx.stroke();
     } else if (el.type === "rounded-rect") {

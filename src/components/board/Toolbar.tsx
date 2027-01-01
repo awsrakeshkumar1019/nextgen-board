@@ -53,6 +53,7 @@ const EXTRA_SHAPES: { tool: ToolType; label: string; key?: string; icon: React.C
 export function Toolbar({ onUploadImage }: { onUploadImage: () => void }) {
   const activeTool = useBoardStore((s) => s.activeTool);
   const setActiveTool = useBoardStore((s) => s.setActiveTool);
+  const zenMode = useBoardStore((s) => s.zenMode);
   const showIconDrawer = useBoardStore((s) => s.showIconDrawer);
   const setShowIconDrawer = useBoardStore((s) => s.setShowIconDrawer);
   const [shapeMenuOpen, setShapeMenuOpen] = useState(false);
@@ -110,7 +111,7 @@ export function Toolbar({ onUploadImage }: { onUploadImage: () => void }) {
   ];
 
   return (
-    <div className="fixed left-1/2 -translate-x-1/2 top-[64px] z-30 flex items-center gap-0.5 p-1 border border-[var(--edge)] bg-[var(--hud-bg)] backdrop-blur-md shadow-[var(--panel-shadow)] max-w-[calc(100vw-16px)] overflow-x-auto no-scrollbar">
+    <div className={`fixed left-1/2 -translate-x-1/2 ${zenMode ? "top-2" : "top-[64px]"} z-30 flex items-center gap-0.5 p-1 border border-[var(--edge)] bg-[var(--hud-bg)] backdrop-blur-md shadow-[var(--panel-shadow)] max-w-[calc(100vw-16px)] overflow-x-auto no-scrollbar`}>
       {primaryTools.map((item) => {
         const Icon = item.icon;
         const active = activeTool === item.tool;

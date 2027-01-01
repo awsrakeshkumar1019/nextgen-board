@@ -108,6 +108,70 @@ export function getSelectionBox(elements: BoardElement[]): BoundingBox | null {
   };
 }
 
+export interface AlignmentSnap {
+  dx: number;
+  dy: number;
+  x: number | null;
+  y: number | null;
+}
+
+export function findAlignmentSnap(
+  box: BoundingBox,
+  elements: BoardElement[],
+  excludeIds: Set<string>,
+  tolerance: number
+): AlignmentSnap {
+  let dx = 0;
+  let dy = 0;
+  let guideX: number | null = null;
+  let guideY: number | null = null;
+  let closestX = tolerance;
+  let closestY = tolerance;
+  const movingX = [box.minX, box.cx, box.maxX];
+  const movingY = [box.minY, box.cy, box.maxY];
+
+  for (const element of elements) {
+    if (excludeIds.has(element.id)) continue;
+    const target = getElementBox(element);
+    const targetX = [target.minX, target.cx, target.maxX];
+    const targetY = [target.minY, target.cy, target.maxY];
+
+    for (const moving of movingX) {
+      for (const targetValue of targetX) {
+        const offset = targetValue - moving;
+        if (Math.abs(offset) < closestX) {
+          closestX = Math.abs(offset);
+          dx = offset;
+          guideX = targetValue;
+        }
+      }
+    }
+
+    for (const moving of movingY) {
+      for (const targetValue of targetY) {
+        const offset = targetValue - moving;
+        if (Math.abs(offset) < closestY) {
+          closestY = Math.abs(offset);
+          dy = offset;
+          guideY = targetValue;
+        }
+      }
+    }
+  }
+
+  if (guideX !== null && guideY !== null) {
+    if (closestX <= closestY) {
+      dy = 0;
+      guideY = null;
+    } else {
+      dx = 0;
+      guideX = null;
+    }
+  }
+
+  return { dx, dy, x: guideX, y: guideY };
+}
+
 export function isBindableShape(el: BoardElement): boolean {
   return (
     el.type !== "freedraw" &&

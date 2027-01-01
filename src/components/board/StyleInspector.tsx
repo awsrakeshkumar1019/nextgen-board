@@ -58,6 +58,8 @@ export function StyleInspector() {
   const isHighlighter = primary?.type === "highlighter" || activeTool === "highlighter";
   const isSticky = primary?.type === "sticky" || activeTool === "sticky";
   const isArrow = primary?.type === "arrow" || activeTool === "arrow";
+  const isRectangle = primary?.type === "rectangle" || activeTool === "rectangle";
+  const isRoundedRectangle = primary?.type === "rounded-rect" || activeTool === "rounded-rect";
 
   const strokeColor = primary?.strokeColor ?? toolStyle.strokeColor;
   const bgColor = primary?.backgroundColor ?? toolStyle.backgroundColor;
@@ -66,6 +68,8 @@ export function StyleInspector() {
   const strokeStyle = primary?.strokeStyle ?? toolStyle.strokeStyle;
   const roughness = primary?.roughness ?? toolStyle.roughness;
   const opacity = primary?.opacity ?? toolStyle.opacity;
+  const borderRadius = primary?.borderRadius ?? toolStyle.borderRadius;
+  const roundedCorners = primary?.roundedCorners ?? toolStyle.roundedCorners;
   const fontFamily = primary?.fontFamily ?? toolStyle.fontFamily;
   const fontSize = primary?.fontSize ?? toolStyle.fontSize;
   const textAlign = primary?.textAlign ?? toolStyle.textAlign;
@@ -224,6 +228,51 @@ export function StyleInspector() {
                 </button>
               ))}
             </div>
+          </div>
+        )}
+
+        {(isRectangle || isRoundedRectangle) && (
+          <div>
+            {isRectangle && (
+              <>
+                <label className="text-[10px] uppercase text-[var(--muted)] block mb-1.5">Corner Style</label>
+                <div className="grid grid-cols-2 gap-1">
+                  {[
+                    { value: false, label: "Square" },
+                    { value: true, label: "Rounded" },
+                  ].map((option) => (
+                    <button
+                      key={option.label}
+                      type="button"
+                      onClick={() => updateSelectedStyle({ roundedCorners: option.value })}
+                      className={`py-1 border text-[10px] cursor-pointer ${
+                        roundedCorners === option.value
+                          ? "bg-[var(--ink)] text-[var(--bg)] border-[var(--ink)]"
+                          : "border-[var(--line)] hover:border-[var(--ink)]"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {(isRoundedRectangle || roundedCorners) && (
+              <div className={isRectangle ? "mt-2" : ""}>
+                <div className="flex justify-between text-[10px] uppercase text-[var(--muted)] mb-1">
+                  <span>Corner Radius</span>
+                  <span>{borderRadius}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={2}
+                  max={40}
+                  value={borderRadius}
+                  onChange={(e) => updateSelectedStyle({ borderRadius: Number(e.target.value) })}
+                  className="w-full ng-range cursor-pointer"
+                />
+              </div>
+            )}
           </div>
         )}
 

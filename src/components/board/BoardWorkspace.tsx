@@ -46,9 +46,12 @@ export function BoardWorkspace() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
+      const isTextInput =
+        target instanceof HTMLInputElement &&
+        !["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"].includes(target.type);
       const isTyping =
         target &&
-        (target.tagName === "INPUT" ||
+        (isTextInput ||
           target.tagName === "TEXTAREA" ||
           target.isContentEditable);
 
@@ -108,7 +111,7 @@ export function BoardWorkspace() {
         return;
       }
 
-      if (e.key === "Backspace" || e.key === "Delete") {
+      if (e.key === "Backspace" || e.key === "Delete" || e.code === "Backspace" || e.code === "Delete") {
         e.preventDefault();
         st.deleteSelected();
         return;

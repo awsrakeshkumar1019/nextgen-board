@@ -169,6 +169,7 @@ const DEFAULT_STYLE: ToolStyle = {
   roughness: 0,
   opacity: 100,
   borderRadius: 12,
+  roundedCorners: false,
   fontSize: 15,
   fontFamily: "sans",
   fontWeight: "semibold",
@@ -514,6 +515,7 @@ export const useBoardStore = create<BoardStore>((set, get) => ({
     if (patch.roughness !== undefined) stylePatch.roughness = patch.roughness;
     if (patch.opacity !== undefined) stylePatch.opacity = patch.opacity;
     if (patch.borderRadius !== undefined) stylePatch.borderRadius = patch.borderRadius;
+    if (patch.roundedCorners !== undefined) stylePatch.roundedCorners = patch.roundedCorners;
     if (patch.fontSize !== undefined) stylePatch.fontSize = patch.fontSize;
     if (patch.fontFamily !== undefined) stylePatch.fontFamily = patch.fontFamily;
     if (patch.fontWeight !== undefined) stylePatch.fontWeight = patch.fontWeight;
@@ -556,8 +558,16 @@ export const useBoardStore = create<BoardStore>((set, get) => ({
   },
 
   deleteSelected: () => {
-    const ids = get().selectedIds;
-    if (ids.length === 0) return;
+    const { selectedIds } = get();
+    if (selectedIds.length === 0) return;
+    const selected = new Set(selectedIds);
+    const elements = get().getActiveBoard().elements;
+    const groupIds = new Set(
+      elements.filter((el) => selected.has(el.id)).flatMap((el) => el.groupId ? [el.groupId] : [])
+    );
+    const ids = elements
+      .filter((el) => selected.has(el.id) || (el.groupId && groupIds.has(el.groupId)))
+      .map((el) => el.id);
     get().deleteElements(ids);
     set({ selectedIds: [], editingId: null });
   },

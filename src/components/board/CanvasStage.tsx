@@ -13,6 +13,7 @@ import { CODE_LANGUAGE_OPTIONS, HIGHLIGHTER_COLORS, SHAPE_TOOLS, STICKY_COLORS }
 import { useBoardStore } from "@/store/useBoardStore";
 import {
   boxesIntersect,
+  findAlignmentSnap,
   findClosestAnchor,
   getArrowPoints,
   getElementBox,
@@ -23,6 +24,7 @@ import {
   screenToWorld,
   snapValue,
   worldToScreen,
+  type AlignmentSnap,
   type ResizeHandle,
 } from "@/lib/geometry";
 import {
@@ -47,7 +49,16 @@ import {
 type DragMode =
   | { kind: "none" }
   | { kind: "pan"; startScreen: Point; startVp: { x: number; y: number } }
-  | { kind: "move"; lastWorld: Point; ids: string[]; moved: boolean }
+  | {
+      kind: "move";
+      startWorld: Point;
+      startBox: BoundingBox;
+      ids: string[];
+      moved: boolean;
+      appliedDx: number;
+      appliedDy: number;
+      alignment: AlignmentSnap;
+    }
   | {
       kind: "resize";
       handle: ResizeHandle;
@@ -177,6 +188,7 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
   const [renderTick, setRenderTick] = useState(0);
   const [marquee, setMarquee] = useState<BoundingBox | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [alignmentGuides, setAlignmentGuides] = useState<AlignmentSnap | null>(null);
 
   const theme = useBoardStore((s) => s.theme);
   const activeTool = useBoardStore((s) => s.activeTool);
@@ -265,6 +277,26 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
       elements
     );
 
+    if (alignmentGuides && (alignmentGuides.x !== null || alignmentGuides.y !== null)) {
+      ctx.save();
+      ctx.strokeStyle = theme === "dark" ? "rgba(161, 167, 176, 0.58)" : "rgba(102, 106, 114, 0.52)";
+      ctx.lineWidth = 1 / viewport.zoom;
+      ctx.setLineDash([6 / viewport.zoom, 4 / viewport.zoom]);
+      if (alignmentGuides.x !== null) {
+        ctx.beginPath();
+        ctx.moveTo(alignmentGuides.x, -viewport.y / viewport.zoom);
+        ctx.lineTo(alignmentGuides.x, (ch - viewport.y) / viewport.zoom);
+        ctx.stroke();
+      }
+      if (alignmentGuides.y !== null) {
+        ctx.beginPath();
+        ctx.moveTo(-viewport.x / viewport.zoom, alignmentGuides.y);
+        ctx.lineTo((cw - viewport.x) / viewport.zoom, alignmentGuides.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Laser trail
     if (laserPointsRef.current.length > 0) {
       drawLaserTrail(ctx, laserPointsRef.current, Date.now(), viewport.zoom);
@@ -272,7 +304,7 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
 
     ctx.restore();
     ctx.restore();
-  }, [elements, viewport, gridStyle, theme, selectedIds, editingId, marquee, scheduleRedraw]);
+  }, [elements, viewport, gridStyle, theme, selectedIds, editingId, marquee, alignmentGuides, scheduleRedraw]);
 
   useEffect(() => {
     renderCanvas();
@@ -586,9 +618,25 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
     if (tool === "arrow" || tool === "line") {
       const id = nanoid(8);
       const snappedAnchor = findClosestAnchor(wp, elements, new Set(), 26 / viewport.zoom);
+      const baseStart = {
+        x: snapValue(wp.x, snapToGrid),
+        y: snapValue(wp.y, snapToGrid),
+      };
+      const startAlignment = snappedAnchor
+        ? null
+        : findAlignmentSnap(
+            { minX: baseStart.x, minY: baseStart.y, maxX: baseStart.x, maxY: baseStart.y, width: 0, height: 0, cx: baseStart.x, cy: baseStart.y },
+            elements,
+            new Set(),
+            4 / viewport.zoom
+          );
       const startPt = snappedAnchor
         ? snappedAnchor.point
-        : { x: snapValue(wp.x, snapToGrid), y: snapValue(wp.y, snapToGrid) };
+        : {
+            x: baseStart.x + (startAlignment?.dx ?? 0),
+            y: baseStart.y + (startAlignment?.dy ?? 0),
+          };
+      setAlignmentGuides(startAlignment);
       addElement(
         {
           id,
@@ -622,8 +670,17 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
 
     if (SHAPE_TOOLS.includes(tool)) {
       const id = nanoid(8);
-      const sx = snapValue(wp.x, snapToGrid);
-      const sy = snapValue(wp.y, snapToGrid);
+      const baseX = snapValue(wp.x, snapToGrid);
+      const baseY = snapValue(wp.y, snapToGrid);
+      const startAlignment = findAlignmentSnap(
+        { minX: baseX, minY: baseY, maxX: baseX, maxY: baseY, width: 0, height: 0, cx: baseX, cy: baseY },
+        elements,
+        new Set(),
+        4 / viewport.zoom
+      );
+      const sx = baseX + startAlignment.dx;
+      const sy = baseY + startAlignment.dy;
+      setAlignmentGuides(startAlignment);
       const isSticky = tool === "sticky";
       const isFrame = tool === "frame";
       const isCode = tool === "code";
@@ -663,6 +720,7 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
           roughness: isSticky || isFrame || isChecklist || isTimeline ? 0 : toolStyle.roughness,
           opacity: toolStyle.opacity,
           borderRadius: toolStyle.borderRadius,
+          roundedCorners: tool === "rectangle" ? toolStyle.roundedCorners : undefined,
           seed: Math.floor(Math.random() * 10000),
           text: isFrame
             ? "Section Frame"
@@ -746,7 +804,20 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
       setSelectedIds(nextSelected);
       if (!hit.locked) {
         commitHistory();
-        dragRef.current = { kind: "move", lastWorld: wp, ids: nextSelected, moved: false };
+        const movableIds = nextSelected.filter((id) => !elements.find((el) => el.id === id)?.locked);
+        const startBox = getSelectionBox(elements.filter((el) => movableIds.includes(el.id)));
+        if (startBox) {
+          dragRef.current = {
+            kind: "move",
+            startWorld: wp,
+            startBox,
+            ids: movableIds,
+            moved: false,
+            appliedDx: 0,
+            appliedDy: 0,
+            alignment: { dx: 0, dy: 0, x: null, y: null },
+          };
+        }
       }
       return;
     }
@@ -827,9 +898,22 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
       if (drag.type === "arrow" || drag.type === "line") {
         const found = findClosestAnchor(wp, elements, new Set([drag.id]), 26 / viewport.zoom);
         hoverAnchorRef.current = found;
+        const baseEnd = { x: snapValue(wp.x, snapToGrid), y: snapValue(wp.y, snapToGrid) };
+        const endAlignment = found
+          ? null
+          : findAlignmentSnap(
+              { minX: baseEnd.x, minY: baseEnd.y, maxX: baseEnd.x, maxY: baseEnd.y, width: 0, height: 0, cx: baseEnd.x, cy: baseEnd.y },
+              elements,
+              new Set([drag.id]),
+              4 / viewport.zoom
+            );
         const endPt = found
           ? found.point
-          : { x: snapValue(wp.x, snapToGrid), y: snapValue(wp.y, snapToGrid) };
+          : {
+              x: baseEnd.x + (endAlignment?.dx ?? 0),
+              y: baseEnd.y + (endAlignment?.dy ?? 0),
+            };
+        setAlignmentGuides(endAlignment);
         updateElement(drag.id, {
           width: endPt.x - drag.startWorld.x,
           height: endPt.y - drag.startWorld.y,
@@ -849,9 +933,25 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
           w = w < 0 ? -s : s;
           h = h < 0 ? -s : s;
         }
+        const left = Math.min(drag.startWorld.x, drag.startWorld.x + w);
+        const top = Math.min(drag.startWorld.y, drag.startWorld.y + h);
+        const right = Math.max(drag.startWorld.x, drag.startWorld.x + w);
+        const bottom = Math.max(drag.startWorld.y, drag.startWorld.y + h);
+        const movingBox: BoundingBox = {
+          minX: left,
+          minY: top,
+          maxX: right,
+          maxY: bottom,
+          width: right - left,
+          height: bottom - top,
+          cx: (left + right) / 2,
+          cy: (top + bottom) / 2,
+        };
+        const alignment = findAlignmentSnap(movingBox, elements, new Set([drag.id]), 4 / viewport.zoom);
+        setAlignmentGuides(alignment);
         updateElement(drag.id, {
-          x: w < 0 ? drag.startWorld.x + w : drag.startWorld.x,
-          y: h < 0 ? drag.startWorld.y + h : drag.startWorld.y,
+          x: left + alignment.dx,
+          y: top + alignment.dy,
           width: Math.abs(w),
           height: Math.abs(h),
         });
@@ -860,12 +960,27 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
     }
 
     if (drag.kind === "move") {
-      const dx = wp.x - drag.lastWorld.x;
-      const dy = wp.y - drag.lastWorld.y;
-      if (Math.abs(dx) > 0 || Math.abs(dy) > 0) {
-        drag.lastWorld = wp;
-        drag.moved = true;
-        moveElementsBy(drag.ids, dx, dy);
+      const rawDx = wp.x - drag.startWorld.x;
+      const rawDy = wp.y - drag.startWorld.y;
+      if (rawDx !== 0 || rawDy !== 0 || drag.appliedDx !== 0 || drag.appliedDy !== 0) {
+        drag.moved ||= rawDx !== 0 || rawDy !== 0;
+        const proposedBox: BoundingBox = {
+          ...drag.startBox,
+          minX: drag.startBox.minX + rawDx,
+          maxX: drag.startBox.maxX + rawDx,
+          cx: drag.startBox.cx + rawDx,
+          minY: drag.startBox.minY + rawDy,
+          maxY: drag.startBox.maxY + rawDy,
+          cy: drag.startBox.cy + rawDy,
+        };
+        const alignment = findAlignmentSnap(proposedBox, elements, new Set(drag.ids), 4 / viewport.zoom);
+        const nextDx = rawDx + alignment.dx;
+        const nextDy = rawDy + alignment.dy;
+        setAlignmentGuides(alignment);
+        moveElementsBy(drag.ids, nextDx - drag.appliedDx, nextDy - drag.appliedDy);
+        drag.appliedDx = nextDx;
+        drag.appliedDy = nextDy;
+        drag.alignment = alignment;
       }
       return;
     }
@@ -977,6 +1092,7 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
   const handlePointerUp = () => {
     const drag = dragRef.current;
     dragRef.current = { kind: "none" };
+    setAlignmentGuides(null);
     hoverAnchorRef.current = null;
     hoverTargetIdRef.current = null;
     scheduleRedraw();
@@ -1034,7 +1150,11 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
       setElements((all) =>
         all.map((el) =>
           drag.ids.includes(el.id) && !el.locked
-            ? { ...el, x: snapValue(el.x, true), y: snapValue(el.y, true) }
+            ? {
+                ...el,
+                x: drag.alignment.x === null ? snapValue(el.x, true) : el.x,
+                y: drag.alignment.y === null ? snapValue(el.y, true) : el.y,
+              }
             : el
         )
       );

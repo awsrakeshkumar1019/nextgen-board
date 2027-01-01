@@ -4,6 +4,8 @@ import { useRef, useState } from "react";
 import {
   ArrowLeft,
   Bookmark,
+  Check,
+  Copy,
   ExternalLink,
   FileText,
   Link2,
@@ -34,6 +36,7 @@ export function BookmarksPanel() {
   const [color, setColor] = useState(BOOKMARK_COLORS[0]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [status, setStatus] = useState("");
+  const [copyStatus, setCopyStatus] = useState<{ id: string; failed: boolean } | null>(null);
   const [creating, setCreating] = useState(false);
   const [wide, setWide] = useState(false);
   const [panelWidth, setPanelWidth] = useState(360);
@@ -79,6 +82,19 @@ export function BookmarksPanel() {
     setContent("");
     setStatus("");
     setColor(BOOKMARK_COLORS[(BOOKMARK_COLORS.indexOf(color) + 1) % BOOKMARK_COLORS.length]);
+  };
+
+  const handleCopyBookmark = async (id: string, value: string) => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(value);
+      setCopyStatus({ id, failed: false });
+    } catch {
+      setCopyStatus({ id, failed: true });
+    }
+    window.setTimeout(() => {
+      setCopyStatus((current) => current?.id === id ? null : current);
+    }, 1800);
   };
 
   return open ? (
@@ -257,9 +273,17 @@ export function BookmarksPanel() {
                         {bookmark.kind === "url" ? <Link2 className="h-3 w-3 shrink-0" /> : <FileText className="h-3 w-3 shrink-0" />}
                         <span className="truncate font-mono text-[11px] font-semibold">{bookmark.title}</span>
                       </span>
-                      <span className="mt-1 block truncate font-mono text-[9px] text-[var(--muted)]">
-                        {bookmark.kind === "url" ? bookmark.content : bookmark.content.split("\n")[0]}
-                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Copy ${bookmark.title}`}
+                      title="Copy bookmark"
+                      onClick={() => void handleCopyBookmark(bookmark.id, bookmark.content)}
+                      className="m-1 cursor-pointer p-1 text-[var(--muted)] hover:text-[var(--ink)]"
+                    >
+                      {copyStatus?.id === bookmark.id && !copyStatus.failed
+                        ? <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        : <Copy className="h-3.5 w-3.5" />}
                     </button>
                     <button
                       type="button"
@@ -274,6 +298,11 @@ export function BookmarksPanel() {
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
+                  {copyStatus?.id === bookmark.id && copyStatus.failed && (
+                    <p role="status" className="px-2.5 pb-1 font-mono text-[9px] text-red-400">
+                      Could not access the clipboard.
+                    </p>
+                  )}
                   {selected && (
                     <div className="border-t border-[var(--line)] px-2.5 py-2">
                       {safeUrl ? (

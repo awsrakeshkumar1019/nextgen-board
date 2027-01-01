@@ -90,6 +90,7 @@ export interface BoardElement {
   roughness: number; // 0 = clean vector, 1 = subtle sketch, 2 = hand-drawn
   opacity: number; // 0 - 100
   borderRadius: number;
+  roundedCorners?: boolean;
   seed: number;
   locked?: boolean;
   groupId?: string | null;
@@ -172,6 +173,7 @@ export interface ToolStyle {
   roughness: number;
   opacity: number;
   borderRadius: number;
+  roundedCorners: boolean;
   fontSize: number;
   fontFamily: FontFamily;
   fontWeight: FontWeight;

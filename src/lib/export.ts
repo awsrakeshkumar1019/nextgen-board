@@ -109,7 +109,7 @@ export function exportToSvgString(
     parts.push(`<rect x="${bounds.minX}" y="${bounds.minY}" width="${bounds.width}" height="${bounds.height}" fill="${bgColor}"/>`);
   }
 
-  for (const el of elements) {
+  for (const [elementIndex, el] of elements.entries()) {
     const box = getElementBox(el);
     const stroke = resolveAdaptiveColor(el.strokeColor, theme, "stroke");
     const fill = resolveAdaptiveColor(el.backgroundColor, theme, "fill");
@@ -123,11 +123,27 @@ export function exportToSvgString(
     const transform = el.rotation
       ? ` transform="rotate(${(el.rotation * 180) / Math.PI} ${box.cx} ${box.cy})"`
       : "";
+    let patternFill: string | undefined;
+    const getSvgFill = (color: string) => {
+      if (color === "none" || (el.fillStyle === "none" && el.type !== "sticky")) return "none";
+      if (el.type === "sticky" || (el.fillStyle !== "hachure" && el.fillStyle !== "cross-hatch")) return color;
+      if (!patternFill) {
+        const patternId = `fill-pattern-${elementIndex}`;
+        const crossHatch =
+          el.fillStyle === "cross-hatch"
+            ? `<path d="M -12 0 L 12 24 M 0 -12 L 24 12" fill="none" stroke="${escapeXml(fill)}" stroke-width="1"/>`
+            : "";
+        parts.push(
+          `<defs><pattern id="${patternId}" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M -12 12 L 12 -12 M 0 24 L 24 0" fill="none" stroke="${escapeXml(fill)}" stroke-width="1"/>${crossHatch}</pattern></defs>`
+        );
+        patternFill = `url(#${patternId})`;
+      }
+      return patternFill;
+    };
 
     parts.push(`<g opacity="${opacity}"${transform}>`);
 
     if (el.type === "code") {
-      const cardFill = fill === "transparent" ? (theme === "dark" ? "#11131c" : "#fffdf8") : fill;
       const headerFill = theme === "dark" ? "#1b1d29" : "#f0ede4";
       const headerColor = theme === "dark" ? "#e5e7eb" : "#292722";
       const bodyColor = theme === "dark" ? "#d1d5db" : "#292722";
@@ -136,8 +152,10 @@ export function exportToSvgString(
       const fs = el.fontSize || 13;
       const lineH = fs * 1.55;
       const clipId = `code-clip-${parts.length}`;
-      parts.push(`<rect x="${box.minX}" y="${box.minY}" width="${box.width}" height="${box.height}" rx="12" fill="${cardFill}" stroke="${stroke}" stroke-width="${Math.max(1, el.strokeWidth)}"${dashAttr}/>`);
-      parts.push(`<rect x="${box.minX + 1}" y="${box.minY + 1}" width="${Math.max(0, box.width - 2)}" height="${headerH}" rx="10" fill="${headerFill}"/>`);
+      parts.push(`<rect x="${box.minX}" y="${box.minY}" width="${box.width}" height="${box.height}" rx="12" fill="${fill === "transparent" ? "none" : fill}" stroke="${stroke}" stroke-width="${Math.max(1, el.strokeWidth)}"${dashAttr}/>`);
+      if (fill !== "transparent") {
+        parts.push(`<rect x="${box.minX + 1}" y="${box.minY + 1}" width="${Math.max(0, box.width - 2)}" height="${headerH}" rx="10" fill="${headerFill}"/>`);
+      }
       parts.push(`<circle cx="${box.minX + 15}" cy="${box.minY + headerH / 2}" r="3.2" fill="#fb7185"/><circle cx="${box.minX + 27}" cy="${box.minY + headerH / 2}" r="3.2" fill="#fbbf24"/><circle cx="${box.minX + 39}" cy="${box.minY + headerH / 2}" r="3.2" fill="#34d399"/>`);
       parts.push(`<text x="${box.minX + 54}" y="${box.minY + headerH / 2}" dominant-baseline="middle" fill="${headerColor}" font-family="JetBrains Mono, monospace" font-size="${Math.max(10, fs * 0.82)}" font-weight="600">${escapeXml(el.codeTitle || "Snippet")}</text>`);
       parts.push(`<text x="${box.maxX - 14}" y="${box.minY + headerH / 2}" text-anchor="end" dominant-baseline="middle" fill="${theme === "dark" ? "#a5b4fc" : "#5b50a1"}" font-family="JetBrains Mono, monospace" font-size="${Math.max(10, fs * 0.82)}">${escapeXml(el.codeLanguage || "text")}</text>`);
@@ -204,18 +222,30 @@ export function exportToSvgString(
         parts.push(`<text x="${dotX}" y="${lineY + 26}" text-anchor="middle" dominant-baseline="middle" fill="${ink}" font-family="Space Grotesk, sans-serif" font-size="${fontSize}">${escapeXml(title)}</text>`);
       });
     } else if (el.type === "rectangle" || el.type === "rounded-rect" || el.type === "sticky" || el.type === "frame") {
-      const rx = el.type === "rounded-rect" ? el.borderRadius || 12 : el.type === "sticky" ? 8 : el.type === "frame" ? 14 : 0;
+      const rx = el.type === "rounded-rect"
+        ? Math.min(el.borderRadius || 12, box.width / 2, box.height / 2)
+        : el.type === "rectangle" && el.roundedCorners
+          ? Math.min(el.borderRadius, box.width / 2, box.height / 2)
+          : el.type === "sticky" ? 8 : el.type === "frame" ? 14 : 0;
       const f = el.type === "sticky" && fill === "transparent" ? "#fef08a" : fill === "transparent" ? "none" : fill;
-      parts.push(`<rect x="${box.minX}" y="${box.minY}" width="${box.width}" height="${box.height}" rx="${rx}" fill="${f}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${el.type === "frame" ? ` stroke-dasharray="6 5"` : dashAttr}/>`);
+      parts.push(
+        `<rect x="${box.minX}" y="${box.minY}" width="${box.width}" height="${box.height}" rx="${rx}" fill="${getSvgFill(f)}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${el.type === "frame" ? ` stroke-dasharray="6 5"` : dashAttr}/>`
+      );
     } else if (el.type === "ellipse") {
-      parts.push(`<ellipse cx="${box.cx}" cy="${box.cy}" rx="${box.width / 2}" ry="${box.height / 2}" fill="${fill === "transparent" ? "none" : fill}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${dashAttr}/>`);
+      parts.push(
+        `<ellipse cx="${box.cx}" cy="${box.cy}" rx="${box.width / 2}" ry="${box.height / 2}" fill="${getSvgFill(fill === "transparent" ? "none" : fill)}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${dashAttr}/>`
+      );
     } else if (el.type === "diamond") {
-      parts.push(`<polygon points="${box.cx},${box.minY} ${box.maxX},${box.cy} ${box.cx},${box.maxY} ${box.minX},${box.cy}" fill="${fill === "transparent" ? "none" : fill}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${dashAttr}/>`);
+      parts.push(
+        `<polygon points="${box.cx},${box.minY} ${box.maxX},${box.cy} ${box.cx},${box.maxY} ${box.minX},${box.cy}" fill="${getSvgFill(fill === "transparent" ? "none" : fill)}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${dashAttr}/>`
+      );
     } else if (el.type === "triangle") {
-      parts.push(`<polygon points="${box.cx},${box.minY} ${box.maxX},${box.maxY} ${box.minX},${box.maxY}" fill="${fill === "transparent" ? "none" : fill}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${dashAttr}/>`);
+      parts.push(
+        `<polygon points="${box.cx},${box.minY} ${box.maxX},${box.maxY} ${box.minX},${box.maxY}" fill="${getSvgFill(fill === "transparent" ? "none" : fill)}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${dashAttr}/>`
+      );
     } else if (el.type === "cylinder") {
       const ry = Math.min(18, box.height * 0.16);
-      const f = fill === "transparent" ? "none" : fill;
+      const f = getSvgFill(fill === "transparent" ? "none" : fill);
       parts.push(`<path d="M ${box.minX} ${box.minY + ry} L ${box.minX} ${box.maxY - ry} A ${box.width / 2} ${ry} 0 0 0 ${box.maxX} ${box.maxY - ry} L ${box.maxX} ${box.minY + ry} Z" fill="${f}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${dashAttr}/>`);
       parts.push(`<ellipse cx="${box.cx}" cy="${box.minY + ry}" rx="${box.width / 2}" ry="${ry}" fill="${f}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${dashAttr}/>`);
     } else if (el.type === "arrow" || el.type === "line") {
