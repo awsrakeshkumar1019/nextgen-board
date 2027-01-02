@@ -35,6 +35,7 @@ export function StyleInspector() {
   const [collapsed, setCollapsed] = useState(false);
 
   const activeTool = useBoardStore((s) => s.activeTool);
+  const theme = useBoardStore((s) => s.theme);
   const selectedIds = useBoardStore((s) => s.selectedIds);
   const boards = useBoardStore((s) => s.boards);
   const activeBoardId = useBoardStore((s) => s.activeBoardId);
@@ -90,7 +91,7 @@ export function StyleInspector() {
   }
 
   return (
-    <aside className="fixed left-3 top-[120px] bottom-[62px] z-20 w-[232px] hidden md:flex flex-col border border-[var(--edge)] bg-[var(--hud-bg)] backdrop-blur-md shadow-[var(--panel-shadow)] overflow-hidden">
+    <aside className="style-inspector fixed left-3 top-[120px] bottom-[62px] z-20 w-[232px] hidden md:flex flex-col border border-[var(--edge)] bg-[var(--hud-bg)] backdrop-blur-md shadow-[var(--panel-shadow)] overflow-hidden">
       <div className="px-3 py-2 border-b border-[var(--line)] flex items-center justify-between">
         <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--muted)] font-semibold">
           {primary ? `${primary.type} style` : "Tool style"}
@@ -117,7 +118,7 @@ export function StyleInspector() {
                 onClick={() => updateSelectedStyle({ strokeColor: c })}
                 className={`w-5 h-5 rounded-sm border cursor-pointer transition-transform ${
                   strokeColor.toLowerCase() === c.toLowerCase()
-                    ? "scale-110 ring-2 ring-[var(--accent)] border-white"
+                    ? "scale-110 ring-2 ring-[var(--selection-accent)] border-[var(--selection-accent)]"
                     : "border-[var(--edge)]"
                 }`}
                 style={{ backgroundColor: c }}
@@ -126,7 +127,7 @@ export function StyleInspector() {
             ))}
             <input
               type="color"
-              value={strokeColor.startsWith("#") ? strokeColor : "#7c3aed"}
+              value={strokeColor.startsWith("#") ? strokeColor : theme === "dark" ? "#ff4d1a" : "#7c3aed"}
               onChange={(e) => updateSelectedStyle({ strokeColor: e.target.value })}
               title="Custom color"
               className="w-5 h-5 p-0 border-0 cursor-pointer bg-transparent"
@@ -147,7 +148,7 @@ export function StyleInspector() {
                   onClick={() => updateSelectedStyle({ backgroundColor: c })}
                   className={`w-5 h-5 rounded-sm border cursor-pointer transition-transform ${
                     bgColor.toLowerCase() === c.toLowerCase()
-                      ? "scale-110 ring-2 ring-[var(--accent)]"
+                      ? "scale-110 ring-2 ring-[var(--selection-accent)]"
                       : "border-[var(--edge)]"
                   }`}
                   style={{
@@ -162,7 +163,7 @@ export function StyleInspector() {
               ))}
               <input
                 type="color"
-                value={bgColor.startsWith("#") ? bgColor : "#1e1b4b"}
+                value={bgColor.startsWith("#") ? bgColor : theme === "dark" ? "#000000" : "#1e1b4b"}
                 onChange={(e) => updateSelectedStyle({ backgroundColor: e.target.value })}
                 title="Custom fill"
                 className="w-5 h-5 p-0 border-0 cursor-pointer bg-transparent"

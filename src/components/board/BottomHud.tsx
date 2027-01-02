@@ -41,7 +41,7 @@ export function BottomHud() {
     canvas.height = h;
     ctx.clearRect(0, 0, w, h);
 
-    ctx.fillStyle = theme === "dark" ? "#0f0e17" : "#ebe6d8";
+    ctx.fillStyle = theme === "dark" ? "#050505" : "#ebe6d8";
     ctx.fillRect(0, 0, w, h);
 
     const box = getSelectionBox(elements);

@@ -54,7 +54,7 @@ export async function exportToPng(
   ctx.scale(scale, scale);
 
   if (withBg) {
-    ctx.fillStyle = theme === "dark" ? "#0a090f" : "#f4f1e8";
+    ctx.fillStyle = theme === "dark" ? "#000000" : "#f4f1e8";
     ctx.fillRect(0, 0, bounds.width, bounds.height);
     if (options?.gridStyle && options.gridStyle !== "none") {
       drawGrid(ctx, bounds.width, bounds.height, { x: -bounds.minX, y: -bounds.minY, zoom: 1 }, options.gridStyle, theme);
@@ -99,7 +99,7 @@ export function exportToSvgString(
   withBackground = true
 ): string {
   const bounds = getExportBounds(elements, 48);
-  const bgColor = theme === "dark" ? "#0a090f" : "#f4f1e8";
+  const bgColor = theme === "dark" ? "#000000" : "#f4f1e8";
   const parts: string[] = [];
 
   parts.push(
@@ -144,7 +144,7 @@ export function exportToSvgString(
     parts.push(`<g opacity="${opacity}"${transform}>`);
 
     if (el.type === "code") {
-      const headerFill = theme === "dark" ? "#1b1d29" : "#f0ede4";
+      const headerFill = theme === "dark" ? "#111111" : "#f0ede4";
       const headerColor = theme === "dark" ? "#e5e7eb" : "#292722";
       const bodyColor = theme === "dark" ? "#d1d5db" : "#292722";
       const mutedColor = theme === "dark" ? "#9295a5" : "#777267";

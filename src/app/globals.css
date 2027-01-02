@@ -18,6 +18,7 @@ html.light {
   --accent-hover: #ff6236;
   --accent-text: #c9390b;
   --accent-soft: rgba(255, 77, 26, 0.14);
+  --selection-accent: #7c3aed;
   --canvas-bg: #f4f1e8;
   --hud-bg: rgba(251, 249, 243, 0.92);
   --spectrum: linear-gradient(90deg, #ff4d1a, #f59e0b 35%, #7c3aed 70%, #0ea5e9);
@@ -26,22 +27,23 @@ html.light {
 
 /* ─── Dark Mode: ChainGPT Obsidian Wireframe HUD Palette ─── */
 html.dark {
-  --bg: #0a090f;
-  --surface: #111018;
-  --surface-elevated: #171622;
-  --soft: #1e1d27;
+  --bg: #000000;
+  --surface: #0a0a0a;
+  --surface-elevated: #111111;
+  --soft: #1a1a1a;
   --ink: #efefe5;
   --ink-prose: #d0d0c7;
   --muted: #8e8e93;
-  --line: #27272c;
-  --edge: #3a3a42;
-  --accent: #724ce8;
-  --accent-hover: #8361f0;
-  --accent-text: #26f4d0;
-  --accent-soft: rgba(114, 76, 232, 0.24);
-  --canvas-bg: #0a090f;
-  --hud-bg: rgba(17, 16, 24, 0.88);
-  --spectrum: linear-gradient(90deg, #724ce8, #26f4d0 33%, #f8cf3e 62%, #fc6756);
+  --line: #252525;
+  --edge: #3a3a3a;
+  --accent: #ff4d1a;
+  --accent-hover: #ff6236;
+  --accent-text: #ff8a65;
+  --accent-soft: rgba(255, 77, 26, 0.2);
+  --selection-accent: #a3a3a3;
+  --canvas-bg: #000000;
+  --hud-bg: rgba(8, 8, 8, 0.94);
+  --spectrum: linear-gradient(90deg, #ff4d1a, #f59e0b 35%, #7c3aed 70%, #0ea5e9);
   --panel-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
 }
 
@@ -115,13 +117,13 @@ html.light .cta-primary:hover {
 }
 
 html.dark .cta-primary {
-  background: linear-gradient(#121119, #121119) padding-box, var(--spectrum) border-box;
+  background: linear-gradient(#111111, #111111) padding-box, var(--spectrum) border-box;
   border: 1.5px solid transparent;
   color: #efefe5;
 }
 
 html.dark .cta-primary:hover {
-  background: linear-gradient(#1a1826, #1a1826) padding-box, var(--spectrum) border-box;
+  background: linear-gradient(#1a1a1a, #1a1a1a) padding-box, var(--spectrum) border-box;
 }
 
 html.dark .cta-primary.export-button {
@@ -173,6 +175,10 @@ html.dark .cta-primary.export-button:hover {
 /* Range input styling */
 input[type="range"].ng-range {
   accent-color: var(--accent);
+}
+
+.style-inspector input[type="range"].ng-range {
+  accent-color: var(--selection-accent);
 }
 
 .no-scrollbar {

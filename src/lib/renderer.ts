@@ -534,7 +534,7 @@ export function drawElement(
     const fam = getResolvedFontFamily(el.fontFamily || "mono");
     ctx.font = `600 ${el.fontSize || 12}px ${fam}`;
     const textW = ctx.measureText(label).width;
-    ctx.fillStyle = theme === "dark" ? "#0d101d" : "#f8fafc";
+    ctx.fillStyle = theme === "dark" ? "#0a0a0a" : "#f8fafc";
     traceRoundedRect(ctx, x + 8, y - 24, textW + 18, 22, 6);
     ctx.fill();
     ctx.strokeStyle = stroke;
@@ -676,7 +676,7 @@ export function drawElement(
       const lines = el.text.split("\n");
       const tw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 14;
       const th = lines.length * (fs * 1.3) + 8;
-      ctx.fillStyle = theme === "dark" ? "#0b0e18" : "#ffffff";
+      ctx.fillStyle = theme === "dark" ? "#0a0a0a" : "#ffffff";
       traceRoundedRect(ctx, labelPos.x - tw / 2, labelPos.y - th / 2, tw, th, 6);
       ctx.fill();
       ctx.strokeStyle = stroke;
@@ -705,7 +705,7 @@ export function drawElement(
       }
       ctx.drawImage(img, x, y, w, h);
     } else {
-      ctx.fillStyle = theme === "dark" ? "#1e293b" : "#e2e8f0";
+      ctx.fillStyle = theme === "dark" ? "#171717" : "#e2e8f0";
       traceRoundedRect(ctx, x, y, w, h, 8);
       ctx.fill();
       ctx.fillStyle = theme === "dark" ? "#94a3b8" : "#475569";
@@ -788,7 +788,7 @@ export function drawElement(
   }
 
   if (el.type === "code") {
-    const headerFill = theme === "dark" ? "#1b1d29" : "#f0ede4";
+    const headerFill = theme === "dark" ? "#111111" : "#f0ede4";
     const headerText = theme === "dark" ? "#e5e7eb" : "#292722";
     const mutedText = theme === "dark" ? "#9295a5" : "#777267";
     const headerH = Math.min(44, Math.max(34, h * 0.18));
@@ -1119,13 +1119,14 @@ export function drawSelectionOverlay(
   selected: BoardElement[],
   selectionBox: BoundingBox | null,
   viewport: Viewport,
+  theme: ThemeMode,
   marquee: BoundingBox | null,
   hoverAnchor: { point: Point } | null,
   hoverTargetId: string | null,
   allElements: BoardElement[]
 ) {
-  const accent = "#7c3aed";
-  const accentAlt = "#38bdf8";
+  const accent = theme === "dark" ? "#a3a3a3" : "#7c3aed";
+  const accentAlt = theme === "dark" ? "#a3a3a3" : "#38bdf8";
 
   const hoverTarget = allElements.find((el) => el.id === hoverTargetId);
   if (hoverTarget) {
@@ -1186,7 +1187,7 @@ export function drawSelectionOverlay(
       ctx.translate(-selectionBox.cx, -selectionBox.cy);
     }
 
-    ctx.strokeStyle = single?.locked ? "#f59e0b" : accent;
+    ctx.strokeStyle = theme === "dark" ? accent : single?.locked ? "#f59e0b" : accent;
     ctx.lineWidth = 1.6 / viewport.zoom;
     ctx.setLineDash([5 / viewport.zoom, 4 / viewport.zoom]);
     ctx.strokeRect(minX, minY, w, h);
@@ -1231,7 +1232,7 @@ export function drawSelectionOverlay(
   // Marquee drag selection box
   if (marquee) {
     ctx.save();
-    ctx.fillStyle = "rgba(124, 58, 237, 0.12)";
+    ctx.fillStyle = theme === "dark" ? "rgba(163, 163, 163, 0.1)" : "rgba(124, 58, 237, 0.12)";
     ctx.strokeStyle = accent;
     ctx.lineWidth = 1.2 / viewport.zoom;
     ctx.fillRect(marquee.minX, marquee.minY, marquee.width, marquee.height);

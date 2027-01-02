@@ -243,7 +243,7 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     // Background fill
-    ctx.fillStyle = theme === "dark" ? "#0a090f" : "#f4f1e8";
+    ctx.fillStyle = theme === "dark" ? "#000000" : "#f4f1e8";
     ctx.fillRect(0, 0, cw, ch);
 
     // Grid
@@ -271,6 +271,7 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
       selected,
       selBox,
       viewport,
+      theme,
       marquee,
       hoverAnchorRef.current,
       hoverTargetIdRef.current,
