@@ -560,7 +560,7 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
           x: sx,
           y: sy,
           width: 220,
-          height: 36,
+          height: Math.max(36, toolStyle.fontSize * 1.5),
           rotation: 0,
           strokeColor: toolStyle.strokeColor,
           backgroundColor: "transparent",
@@ -572,7 +572,7 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
           borderRadius: 0,
           seed: Math.floor(Math.random() * 10000),
           text: "",
-          fontSize: Math.max(18, toolStyle.fontSize),
+          fontSize: toolStyle.fontSize,
           fontFamily: toolStyle.fontFamily,
           fontWeight: toolStyle.fontWeight,
           textAlign: "left",
@@ -1201,7 +1201,7 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
         x: wp.x,
         y: wp.y - 12,
         width: 220,
-        height: 36,
+        height: Math.max(36, toolStyle.fontSize * 1.5),
         rotation: 0,
         strokeColor: toolStyle.strokeColor,
         backgroundColor: "transparent",
@@ -1213,9 +1213,9 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
         borderRadius: 0,
         seed: Math.floor(Math.random() * 10000),
         text: "",
-        fontSize: 20,
+        fontSize: toolStyle.fontSize,
         fontFamily: toolStyle.fontFamily,
-        fontWeight: "semibold",
+        fontWeight: toolStyle.fontWeight,
         textAlign: "left",
       },
       true
@@ -1362,7 +1362,7 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
         : { x: box.minX, y: box.minY };
     const sp = worldToScreen(anchorPos.x, anchorPos.y, viewport);
     const fs = (editingEl.fontSize || 15) * viewport.zoom;
-    const editorFontSize = Math.max(12, fs);
+    const editorFontSize = Math.max(1, fs);
     const editorHeight = isCode
       ? Math.max(32, (box.height - codeHeaderHeight - 18) * viewport.zoom)
       : isArrow
@@ -1390,6 +1390,10 @@ export function CanvasStage({ spacePressed }: { spacePressed: boolean }) {
       height: editorHeight,
       fontSize: `${editorFontSize}px`,
       lineHeight: `${editorFontSize * 1.3}px`,
+      fontWeight: editingEl.fontWeight === "bold" ? 700 : editingEl.fontWeight === "semibold" ? 600 : 400,
+      WebkitTextStroke: editingEl.fontWeight === "bold"
+        ? `${Math.max(0.6, editorFontSize * 0.025)}px currentColor`
+        : undefined,
       paddingTop: isCenteredShape
         ? Math.max(0, (editorHeight - editorFontSize * 1.3 * (editingEl.text || "").split("\n").length) / 2)
         : 0,

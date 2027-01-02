@@ -113,6 +113,8 @@ export function exportToSvgString(
     const box = getElementBox(el);
     const stroke = resolveAdaptiveColor(el.strokeColor, theme, "stroke");
     const fill = resolveAdaptiveColor(el.backgroundColor, theme, "fill");
+    const hasPatternFill = el.fillStyle === "hachure" || el.fillStyle === "cross-hatch";
+    const shapeFill = fill === "transparent" && hasPatternFill ? stroke : fill;
     const opacity = Math.max(0.05, Math.min(1, (el.opacity ?? 100) / 100));
     const dashAttr =
       el.strokeStyle === "dashed"
@@ -131,10 +133,10 @@ export function exportToSvgString(
         const patternId = `fill-pattern-${elementIndex}`;
         const crossHatch =
           el.fillStyle === "cross-hatch"
-            ? `<path d="M -12 0 L 12 24 M 0 -12 L 24 12" fill="none" stroke="${escapeXml(fill)}" stroke-width="1"/>`
+            ? `<path d="M -12 0 L 12 24 M 0 -12 L 24 12" fill="none" stroke="${escapeXml(shapeFill)}" stroke-width="1"/>`
             : "";
         parts.push(
-          `<defs><pattern id="${patternId}" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M -12 12 L 12 -12 M 0 24 L 24 0" fill="none" stroke="${escapeXml(fill)}" stroke-width="1"/>${crossHatch}</pattern></defs>`
+          `<defs><pattern id="${patternId}" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M -12 12 L 12 -12 M 0 24 L 24 0" fill="none" stroke="${escapeXml(shapeFill)}" stroke-width="1"/>${crossHatch}</pattern></defs>`
         );
         patternFill = `url(#${patternId})`;
       }
@@ -227,25 +229,27 @@ export function exportToSvgString(
         : el.type === "rectangle" && el.roundedCorners
           ? Math.min(el.borderRadius, box.width / 2, box.height / 2)
           : el.type === "sticky" ? 8 : el.type === "frame" ? 14 : 0;
-      const f = el.type === "sticky" && fill === "transparent" ? "#fef08a" : fill === "transparent" ? "none" : fill;
+      const f = el.type === "sticky" && fill === "transparent"
+        ? "#fef08a"
+        : shapeFill === "transparent" ? "none" : shapeFill;
       parts.push(
         `<rect x="${box.minX}" y="${box.minY}" width="${box.width}" height="${box.height}" rx="${rx}" fill="${getSvgFill(f)}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${el.type === "frame" ? ` stroke-dasharray="6 5"` : dashAttr}/>`
       );
     } else if (el.type === "ellipse") {
       parts.push(
-        `<ellipse cx="${box.cx}" cy="${box.cy}" rx="${box.width / 2}" ry="${box.height / 2}" fill="${getSvgFill(fill === "transparent" ? "none" : fill)}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${dashAttr}/>`
+        `<ellipse cx="${box.cx}" cy="${box.cy}" rx="${box.width / 2}" ry="${box.height / 2}" fill="${getSvgFill(shapeFill === "transparent" ? "none" : shapeFill)}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${dashAttr}/>`
       );
     } else if (el.type === "diamond") {
       parts.push(
-        `<polygon points="${box.cx},${box.minY} ${box.maxX},${box.cy} ${box.cx},${box.maxY} ${box.minX},${box.cy}" fill="${getSvgFill(fill === "transparent" ? "none" : fill)}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${dashAttr}/>`
+        `<polygon points="${box.cx},${box.minY} ${box.maxX},${box.cy} ${box.cx},${box.maxY} ${box.minX},${box.cy}" fill="${getSvgFill(shapeFill === "transparent" ? "none" : shapeFill)}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${dashAttr}/>`
       );
     } else if (el.type === "triangle") {
       parts.push(
-        `<polygon points="${box.cx},${box.minY} ${box.maxX},${box.maxY} ${box.minX},${box.maxY}" fill="${getSvgFill(fill === "transparent" ? "none" : fill)}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${dashAttr}/>`
+        `<polygon points="${box.cx},${box.minY} ${box.maxX},${box.maxY} ${box.minX},${box.maxY}" fill="${getSvgFill(shapeFill === "transparent" ? "none" : shapeFill)}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${dashAttr}/>`
       );
     } else if (el.type === "cylinder") {
       const ry = Math.min(18, box.height * 0.16);
-      const f = getSvgFill(fill === "transparent" ? "none" : fill);
+      const f = getSvgFill(shapeFill === "transparent" ? "none" : shapeFill);
       parts.push(`<path d="M ${box.minX} ${box.minY + ry} L ${box.minX} ${box.maxY - ry} A ${box.width / 2} ${ry} 0 0 0 ${box.maxX} ${box.maxY - ry} L ${box.maxX} ${box.minY + ry} Z" fill="${f}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${dashAttr}/>`);
       parts.push(`<ellipse cx="${box.cx}" cy="${box.minY + ry}" rx="${box.width / 2}" ry="${ry}" fill="${f}" stroke="${stroke}" stroke-width="${el.strokeWidth}"${dashAttr}/>`);
     } else if (el.type === "arrow" || el.type === "line") {
@@ -292,8 +296,12 @@ export function exportToSvgString(
       const fs = el.fontSize || 20;
       const tColor = resolveAdaptiveColor(el.textColor || stroke, theme, "text");
       const fam = el.fontFamily === "mono" ? "JetBrains Mono, monospace" : el.fontFamily === "hand" ? "Caveat, cursive" : "Space Grotesk, sans-serif";
+      const fw = el.fontWeight === "bold" ? 700 : el.fontWeight === "semibold" ? 600 : 400;
+      const boldStroke = el.fontWeight === "bold"
+        ? ` stroke="${escapeXml(tColor)}" stroke-width="${Math.max(0.6, fs * 0.025)}" stroke-linejoin="round" paint-order="stroke fill"`
+        : "";
       lines.forEach((line, i) => {
-        parts.push(`<text x="${box.minX}" y="${box.minY + fs + i * fs * 1.32}" fill="${tColor}" font-family="${fam}" font-size="${fs}">${escapeXml(line)}</text>`);
+        parts.push(`<text x="${box.minX}" y="${box.minY + fs + i * fs * 1.32}" fill="${tColor}" font-family="${fam}" font-size="${fs}" font-weight="${fw}"${boldStroke}>${escapeXml(line)}</text>`);
       });
     }
 
@@ -302,10 +310,14 @@ export function exportToSvgString(
       const fs = el.fontSize || 14;
       const tColor = el.type === "sticky" ? "#18181b" : resolveAdaptiveColor(el.textColor || (theme === "dark" ? "#f1f5f9" : "#0f172a"), theme, "text");
       const fam = el.fontFamily === "mono" ? "JetBrains Mono, monospace" : el.fontFamily === "hand" ? "Caveat, cursive" : "Space Grotesk, sans-serif";
+      const fw = el.fontWeight === "bold" ? 700 : el.fontWeight === "semibold" ? 600 : 400;
+      const boldStroke = el.fontWeight === "bold"
+        ? ` stroke="${escapeXml(tColor)}" stroke-width="${Math.max(0.6, fs * 0.025)}" stroke-linejoin="round" paint-order="stroke fill"`
+        : "";
       const baseY = el.type === "frame" ? box.minY - 8 : el.type === "icon" ? box.maxY - 6 : box.cy;
       lines.forEach((line, i) => {
         const ly = baseY + (i - (lines.length - 1) / 2) * (fs * 1.25);
-        parts.push(`<text x="${el.type === "frame" ? box.minX + 16 : box.cx}" y="${ly}" text-anchor="${el.type === "frame" ? "start" : "middle"}" dominant-baseline="middle" fill="${tColor}" font-family="${fam}" font-size="${fs}">${escapeXml(line)}</text>`);
+        parts.push(`<text x="${el.type === "frame" ? box.minX + 16 : box.cx}" y="${ly}" text-anchor="${el.type === "frame" ? "start" : "middle"}" dominant-baseline="middle" fill="${tColor}" font-family="${fam}" font-size="${fs}" font-weight="${fw}"${boldStroke}>${escapeXml(line)}</text>`);
       });
     }
 

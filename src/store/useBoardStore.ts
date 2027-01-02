@@ -505,7 +505,6 @@ export const useBoardStore = create<BoardStore>((set, get) => ({
 
   updateSelectedStyle: (patch) => {
     const ids = new Set(get().selectedIds);
-    // Keep toolStyle synced too so next element matches
     const stylePatch: Partial<ToolStyle> = {};
     if (patch.strokeColor !== undefined) stylePatch.strokeColor = patch.strokeColor;
     if (patch.backgroundColor !== undefined) stylePatch.backgroundColor = patch.backgroundColor;
@@ -537,7 +536,7 @@ export const useBoardStore = create<BoardStore>((set, get) => ({
         return { ...b, elements, updatedAt: Date.now() };
       });
       persistBoards(boards, s.activeBoardId);
-      return { boards, toolStyle: { ...s.toolStyle, ...stylePatch } };
+      return { boards };
     });
   },
 

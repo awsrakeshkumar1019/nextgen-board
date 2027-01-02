@@ -502,6 +502,8 @@ export function drawElement(
   const isEditing = options?.editingId === el.id;
   const stroke = resolveAdaptiveColor(el.strokeColor, theme, "stroke");
   const fill = resolveAdaptiveColor(el.backgroundColor, theme, "fill");
+  const hasPatternFill = el.fillStyle === "hachure" || el.fillStyle === "cross-hatch";
+  const shapeFill = fill === "transparent" && hasPatternFill ? stroke : fill;
   const box = getElementBox(el);
   const { minX: x, minY: y, width: w, height: h, cx, cy } = box;
 
@@ -520,7 +522,11 @@ export function drawElement(
   // Frame
   if (el.type === "frame") {
     ctx.save();
-    ctx.fillStyle = fill === "transparent" ? (theme === "dark" ? "rgba(255,255,255,0.02)" : "rgba(15,23,42,0.025)") : fill;
+    ctx.fillStyle = hasPatternFill
+      ? getFillPaint(ctx, shapeFill, el.fillStyle)
+      : fill === "transparent"
+        ? theme === "dark" ? "rgba(255,255,255,0.02)" : "rgba(15,23,42,0.025)"
+        : fill;
     ctx.strokeStyle = stroke;
     ctx.lineWidth = el.strokeWidth;
     ctx.setLineDash(dash.length ? dash : [6, 5]);
@@ -776,12 +782,21 @@ export function drawElement(
         ctx.fill();
       }
       ctx.fillStyle = resolveAdaptiveColor(el.textColor || el.strokeColor, theme, "text");
+      if (el.fontWeight === "bold") {
+        ctx.strokeStyle = ctx.fillStyle;
+        ctx.lineWidth = Math.max(0.6, fs * 0.025);
+        ctx.lineJoin = "round";
+      }
       ctx.textBaseline = "top";
       ctx.textAlign = el.textAlign || "left";
       const lineH = fs * 1.32;
       const lines = el.text.split("\n");
       const tx = el.textAlign === "center" ? cx : el.textAlign === "right" ? x + w : x;
-      lines.forEach((line, i) => ctx.fillText(line, tx, y + i * lineH));
+      lines.forEach((line, i) => {
+        const lineY = y + i * lineH;
+        if (el.fontWeight === "bold") ctx.strokeText(line, tx, lineY);
+        ctx.fillText(line, tx, lineY);
+      });
     }
     ctx.restore();
     return;
@@ -895,7 +910,7 @@ export function drawElement(
       strokeWidth: el.strokeWidth,
       roughness: el.roughness,
       seed: el.seed,
-      fill: fill === "transparent" || el.fillStyle === "none" ? undefined : fill,
+      fill: shapeFill === "transparent" || el.fillStyle === "none" ? undefined : shapeFill,
       fillStyle: el.fillStyle === "none" ? undefined : el.fillStyle,
       strokeLineDash: dash,
       hachureGap: 7,
@@ -917,13 +932,13 @@ export function drawElement(
       rc.line(x + w, y + capRy, x + w, y + h - capRy, roughOpts);
       rc.arc(cx, y + h - capRy, w, capRy * 2, 0, Math.PI, false, { ...roughOpts, fill: undefined });
     } else if (el.type === "cloud" || el.type === "callout") {
-      ctx.fillStyle = getFillPaint(ctx, fill, el.fillStyle);
+      ctx.fillStyle = getFillPaint(ctx, shapeFill, el.fillStyle);
       ctx.strokeStyle = stroke;
       ctx.lineWidth = el.strokeWidth;
       ctx.setLineDash(dash);
       if (el.type === "cloud") traceCloud(ctx, x, y, w, h);
       else traceCallout(ctx, x, y, w, h);
-      if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
+      if (shapeFill !== "transparent" && el.fillStyle !== "none") ctx.fill();
       ctx.stroke();
     } else {
       const pts = drawPolygonPoints(el.type, x, y, w, h);
@@ -931,7 +946,7 @@ export function drawElement(
     }
   } else {
     // Crisp modern vector shapes (Eraser.io style)
-    ctx.fillStyle = getFillPaint(ctx, fill, el.fillStyle);
+    ctx.fillStyle = getFillPaint(ctx, shapeFill, el.fillStyle);
     ctx.strokeStyle = stroke;
     ctx.lineWidth = el.strokeWidth;
     ctx.setLineDash(dash);
@@ -944,16 +959,16 @@ export function drawElement(
         ctx.beginPath();
         ctx.rect(x, y, w, h);
       }
-      if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
+      if (shapeFill !== "transparent" && el.fillStyle !== "none") ctx.fill();
       ctx.stroke();
     } else if (el.type === "rounded-rect") {
       traceRoundedRect(ctx, x, y, w, h, el.borderRadius || 12);
-      if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
+      if (shapeFill !== "transparent" && el.fillStyle !== "none") ctx.fill();
       ctx.stroke();
     } else if (el.type === "ellipse") {
       ctx.beginPath();
       ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2);
-      if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
+      if (shapeFill !== "transparent" && el.fillStyle !== "none") ctx.fill();
       ctx.stroke();
     } else if (el.type === "cylinder") {
       const capRy = Math.min(18, h * 0.16);
@@ -964,20 +979,20 @@ export function drawElement(
       ctx.ellipse(cx, y + h - capRy, w / 2, capRy, 0, Math.PI, 0, true);
       ctx.lineTo(x + w, y + capRy);
       ctx.closePath();
-      if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
+      if (shapeFill !== "transparent" && el.fillStyle !== "none") ctx.fill();
       ctx.stroke();
       // Top cap
       ctx.beginPath();
       ctx.ellipse(cx, y + capRy, w / 2, capRy, 0, 0, Math.PI * 2);
-      if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
+      if (shapeFill !== "transparent" && el.fillStyle !== "none") ctx.fill();
       ctx.stroke();
     } else if (el.type === "cloud") {
       traceCloud(ctx, x, y, w, h);
-      if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
+      if (shapeFill !== "transparent" && el.fillStyle !== "none") ctx.fill();
       ctx.stroke();
     } else if (el.type === "callout") {
       traceCallout(ctx, x, y, w, h);
-      if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
+      if (shapeFill !== "transparent" && el.fillStyle !== "none") ctx.fill();
       ctx.stroke();
     } else {
       const pts = drawPolygonPoints(el.type, x, y, w, h);
@@ -986,7 +1001,7 @@ export function drawElement(
         ctx.moveTo(pts[0][0], pts[0][1]);
         for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
         ctx.closePath();
-        if (fill !== "transparent" && el.fillStyle !== "none") ctx.fill();
+        if (shapeFill !== "transparent" && el.fillStyle !== "none") ctx.fill();
         ctx.stroke();
       }
     }
@@ -1014,6 +1029,11 @@ export function drawElement(
       el.type === "sticky"
         ? (isLightColor(fill === "transparent" ? "#fef08a" : fill) ? "#18181b" : "#f8fafc")
         : resolveAdaptiveColor(tColor, theme, "text");
+    if (el.fontWeight === "bold") {
+      ctx.strokeStyle = ctx.fillStyle;
+      ctx.lineWidth = Math.max(0.6, fs * 0.025);
+      ctx.lineJoin = "round";
+    }
 
     const padX = el.type === "diamond" ? w * 0.22 : 12;
     const lines = wrapText(ctx, el.text, Math.max(24, w - padX * 2));
@@ -1025,7 +1045,9 @@ export function drawElement(
     const baseY = el.type === "cylinder" ? cy + 8 : el.type === "callout" ? cy - 6 : cy;
     const tx = align === "left" ? x + padX : align === "right" ? x + w - padX : cx;
     lines.forEach((line, i) => {
-      ctx.fillText(line, tx, baseY + (i - (lines.length - 1) / 2) * lineH);
+      const lineY = baseY + (i - (lines.length - 1) / 2) * lineH;
+      if (el.fontWeight === "bold") ctx.strokeText(line, tx, lineY);
+      ctx.fillText(line, tx, lineY);
     });
   }
 

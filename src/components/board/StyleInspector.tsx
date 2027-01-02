@@ -27,6 +27,7 @@ import {
   type ArrowRoute,
   type FillStyle,
   type FontFamily,
+  type FontWeight,
   type StrokeStyle,
 } from "@/types/board";
 import { useBoardStore } from "@/store/useBoardStore";
@@ -73,6 +74,7 @@ export function StyleInspector() {
   const roundedCorners = primary?.roundedCorners ?? toolStyle.roundedCorners;
   const fontFamily = primary?.fontFamily ?? toolStyle.fontFamily;
   const fontSize = primary?.fontSize ?? toolStyle.fontSize;
+  const fontWeight = primary ? primary.fontWeight ?? "normal" : toolStyle.fontWeight;
   const textAlign = primary?.textAlign ?? toolStyle.textAlign;
   const arrowRoute = primary?.arrowRoute ?? toolStyle.arrowRoute;
   const startArrowhead = primary?.startArrowhead ?? toolStyle.startArrowhead;
@@ -409,16 +411,44 @@ export function StyleInspector() {
               </button>
             ))}
           </div>
+          <div className="grid grid-cols-3 gap-1 mb-1.5">
+            {(["normal", "semibold", "bold"] as FontWeight[]).map((weight) => (
+              <button
+                key={weight}
+                onClick={() => updateSelectedStyle({ fontWeight: weight })}
+                className={`py-1 border text-[9px] capitalize cursor-pointer ${
+                  fontWeight === weight
+                    ? "bg-[var(--ink)] text-[var(--bg)] border-[var(--ink)]"
+                    : "border-[var(--line)] hover:border-[var(--ink)]"
+                }`}
+              >
+                {weight}
+              </button>
+            ))}
+          </div>
           <div className="flex items-center gap-1">
             <input
               type="range"
-              min={10}
-              max={56}
+              min={1}
+              max={Math.max(128, fontSize)}
               value={fontSize}
               onChange={(e) => updateSelectedStyle({ fontSize: Number(e.target.value) })}
               className="flex-1 ng-range cursor-pointer"
             />
-            <span className="w-7 text-right text-[10px]">{fontSize}</span>
+            <input
+              type="number"
+              min={1}
+              step={1}
+              value={fontSize}
+              onChange={(e) => {
+                const nextSize = Number(e.target.value);
+                if (e.target.value !== "" && Number.isFinite(nextSize) && nextSize >= 1) {
+                  updateSelectedStyle({ fontSize: nextSize });
+                }
+              }}
+              aria-label="Font size"
+              className="w-16 border border-[var(--line)] bg-transparent px-1 py-0.5 text-right text-[10px] outline-none focus:border-[var(--accent)]"
+            />
           </div>
           <div className="grid grid-cols-3 gap-1 mt-1.5">
             {(
